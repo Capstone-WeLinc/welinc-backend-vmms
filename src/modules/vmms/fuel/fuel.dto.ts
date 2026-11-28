@@ -68,28 +68,6 @@ export class UpdateFuelStationDto {
   @IsBoolean()
   isActive?: boolean;
 }
-export class FuelExportDto {
-  @IsIn(['csv', 'excel', 'pdf', 'print'])
-  format!: string;
-
-  @IsOptional()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  from?: string;
-
-  @IsOptional()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  to?: string;
-
-  @IsOptional()
-  @IsIn(['FUEL_LOG', 'FLEET_WIDE', 'PER_VEHICLE', 'ANOMALY_LOG'])
-  view?: string;
-
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => FuelReportExportFiltersDto)
-  filters?: FuelReportExportFiltersDto;
-}
-
 export class FuelReportExportFiltersDto {
   @IsOptional()
   @IsIn([
@@ -131,6 +109,29 @@ export class FuelReportExportFiltersDto {
   @IsIn(['OPEN', 'DUE', 'ESCALATED', 'CRITICAL', 'RESOLVED'])
   severity?: string;
 }
+
+export class FuelExportDto {
+  @IsIn(['csv', 'excel', 'pdf', 'print'])
+  format!: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to?: string;
+
+  @IsOptional()
+  @IsIn(['FUEL_LOG', 'FLEET_WIDE', 'PER_VEHICLE', 'ANOMALY_LOG'])
+  view?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => FuelReportExportFiltersDto)
+  filters?: FuelReportExportFiltersDto;
+}
+
 export class UpdateFuelAnomalyThresholdDto {
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })

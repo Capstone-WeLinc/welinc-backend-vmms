@@ -46,7 +46,9 @@ export class MaintenanceCostingController {
         'The all-time period cannot be combined with from or to dates.',
       );
     }
-    return this.costingService.getDashboard(from, to, undefined, all === 'true');
+    return all === 'true'
+      ? this.costingService.getDashboard(from, to, undefined, true)
+      : this.costingService.getDashboard(from, to);
   }
 
   @Get('export.xlsx')
