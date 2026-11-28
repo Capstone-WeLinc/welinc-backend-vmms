@@ -17,8 +17,12 @@ import {
   BlobStorageService,
   StorageUnavailableException,
 } from '../../../shared/blob-storage.service';
-import type { FuelFillUpDto } from './fuel.dto';
-import type { UpdateFuelStationDto } from './fuel.dto';
+import type {
+  FuelExportDto,
+  FuelFillUpDto,
+  FuelReportExportFiltersDto,
+  UpdateFuelStationDto,
+} from './fuel.dto';
 import { computeFuelEfficiency, isFuelEfficiencyAnomaly } from './fuel-math';
 import { MAX_FUEL_ANOMALY_ATTACHMENT_BYTES } from './fuel.constants';
 import {
@@ -69,6 +73,67 @@ const isoDate = (value: unknown): value is string => {
   return Number.isFinite(date.getTime()) &&
     date.toISOString().slice(0, 10) === value;
 };
+function fuelDateRangeWhere(
+  from?: string,
+  to?: string,
+  requireBoth = false,
+) {
+  if (requireBoth && Boolean(from) !== Boolean(to)) {
+    throw new BadRequestException('Provide both from and to dates.');
+  }
+  if (from && !isoDate(from)) {
+    throw new BadRequestException('from must be a valid YYYY-MM-DD date.');
+  }
+  if (to && !isoDate(to)) {
+    throw new BadRequestException('to must be a valid YYYY-MM-DD date.');
+  }
+  if (from && to && from > to) {
+    throw new BadRequestException('from must be on or before to.');
+  }
+  return from || to
+    ? {
+        entryDate: {
+          ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}),
+          ...(to ? { lte: new Date(`${to}T23:59:59.999Z`) } : {}),
+        },
+      }
+    : {};
+}
+
+function fuelCycleMetrics(
+  entries: Array<{
+    isFullTank: boolean;
+    efficiency: number | null;
+    liters: number;
+  }>,
+) {
+  const cycles = entries.filter(
+    (entry) =>
+      entry.isFullTank &&
+      entry.efficiency != null &&
+      Number.isFinite(entry.efficiency) &&
+      entry.efficiency > 0 &&
+      Number.isFinite(entry.liters) &&
+      entry.liters > 0,
+  );
+  const validCycleFuelLiters = cycles.reduce(
+    (total, entry) => total + entry.liters,
+    0,
+  );
+  const validCycleDistanceKm = cycles.reduce(
+    (total, entry) => total + (entry.efficiency ?? 0) * entry.liters,
+    0,
+  );
+  return {
+    validCycleCount: cycles.length,
+    validCycleFuelLiters,
+    validCycleDistanceKm,
+    averageEfficiency:
+      validCycleFuelLiters > 0
+        ? validCycleDistanceKm / validCycleFuelLiters
+        : null,
+  };
+}
 
 type FuelImportSaveRow = {
   key: string;
@@ -342,15 +407,7 @@ export class FuelService {
 
   async list(actor: FuelActor, from?: string, to?: string) {
     this.require(actor, 'ADMIN', 'OPERATIONS');
-    const dateWhere =
-      from || to
-        ? {
-            entryDate: {
-              ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}),
-              ...(to ? { lte: new Date(`${to}T00:00:00.000Z`) } : {}),
-            },
-          }
-        : {};
+    const dateWhere = fuelDateRangeWhere(from, to);
     const entries = await this.prisma.fuelFillUp.findMany({
       where: dateWhere,
       include: includeFuel,
@@ -1119,9 +1176,22 @@ export class FuelService {
     });
   }
 
-  async anomalies(actor: FuelActor) {
+  async anomalies(
+    actor: FuelActor,
+    from?: string,
+    to?: string,
+    excludeVoided = false,
+  ) {
     this.require(actor, 'ADMIN', 'OPERATIONS', 'CHIEF_MECHANIC');
+    const dateWhere = fuelDateRangeWhere(from, to);
+    const fillUpWhere = {
+      ...dateWhere,
+      ...(excludeVoided ? { isVoided: false } : {}),
+    };
     const rows = await this.prisma.fuelAnomaly.findMany({
+      where: Object.keys(fillUpWhere).length
+        ? { fillUp: { is: fillUpWhere } }
+        : {},
       select: {
         id: true,
         fillUpId: true,
@@ -1388,28 +1458,23 @@ export class FuelService {
 
   async report(from?: string, to?: string, actor?: FuelActor) {
     if (actor) this.require(actor, 'ADMIN', 'OPERATIONS');
-    const dateWhere =
-      from || to
-        ? {
-            entryDate: {
-              ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}),
-              ...(to ? { lte: new Date(`${to}T00:00:00.000Z`) } : {}),
-            },
-          }
-        : {};
-    const rows = await this.prisma.fuelFillUp.findMany({
-      where: { isVoided: false, ...dateWhere },
-      include: includeFuel,
-      orderBy: { entryDate: 'desc' },
-    });
+    const dateWhere = fuelDateRangeWhere(from, to);
+    const [rows, anomalies] = await Promise.all([
+      this.prisma.fuelFillUp.findMany({
+        where: { isVoided: false, ...dateWhere },
+        include: includeFuel,
+        orderBy: { entryDate: 'desc' },
+      }),
+      actor
+        ? this.anomalies(actor, from, to, true)
+        : Promise.resolve([]),
+    ]);
     const entries = await Promise.all(rows.map((r) => this.toResponse(r)));
     const active = entries.filter((r) => !r.isVoided);
     const summaries = [...new Set(active.map((r) => r.vehicleId))].map(
       (vehicleId) => {
         const fillUps = active.filter((r) => r.vehicleId === vehicleId);
-        const efficiencies = fillUps
-          .map((r) => r.efficiency)
-          .filter((n): n is number => n != null);
+        const efficiency = fuelCycleMetrics(fillUps);
         return {
           vehicleId,
           vehicleName: fillUps[0].vehicleName,
@@ -1417,35 +1482,51 @@ export class FuelService {
           totalFillUps: fillUps.length,
           totalLiters: fillUps.reduce((s, r) => s + r.liters, 0),
           totalCost: fillUps.reduce((s, r) => s + r.totalCost, 0),
-          averageEfficiency: efficiencies.length
-            ? efficiencies.reduce((a, b) => a + b, 0) / efficiencies.length
-            : null,
-          anomalyCount: fillUps.filter((r) => Boolean(r.anomaly)).length,
+          ...efficiency,
+          anomalyCount: anomalies.filter((anomaly) => anomaly.vehicleId === vehicleId)
+            .length,
         };
       },
     );
+    const periodDates = rows.map((row) => row.entryDate.toISOString().slice(0, 10));
+    const efficiency = fuelCycleMetrics(active);
     return {
       entries,
       summaries,
+      anomalies,
+      reportPeriod: {
+        from: from ?? (periodDates.length ? periodDates[periodDates.length - 1] : null),
+        to: to ?? (periodDates.length ? periodDates[0] : null),
+      },
       totals: {
         totalFillUps: active.length,
         totalLiters: active.reduce((s, r) => s + r.liters, 0),
         totalCost: active.reduce((s, r) => s + r.totalCost, 0),
         anomalyCount: summaries.reduce((s, r) => s + r.anomalyCount, 0),
+        ...efficiency,
       },
     };
   }
 
-  async recordReportExport(
-    format: string,
-    from: string | undefined,
-    to: string | undefined,
-    actor: FuelActor,
-  ) {
+  async recordReportExport(input: FuelExportDto, actor: FuelActor) {
     this.require(actor, 'ADMIN', 'OPERATIONS');
-    const normalizedFormat = format.trim().toLowerCase();
-    if (!['csv', 'excel', 'pdf', 'print'].includes(normalizedFormat))
-      throw new BadRequestException('Unsupported fuel report export format.');
+    fuelDateRangeWhere(input.from, input.to, true);
+    const filterInput: FuelReportExportFiltersDto | undefined = input.filters;
+    const filters = {
+      ...(filterInput?.periodPreset
+        ? { periodPreset: filterInput.periodPreset }
+        : {}),
+      ...(filterInput?.vehicleId ? { vehicleId: filterInput.vehicleId } : {}),
+      ...(filterInput?.entryDate ? { entryDate: filterInput.entryDate } : {}),
+      ...(filterInput?.searchApplied !== undefined
+        ? { searchApplied: filterInput.searchApplied }
+        : {}),
+      ...(filterInput?.stationFilterApplied !== undefined
+        ? { stationFilterApplied: filterInput.stationFilterApplied }
+        : {}),
+      ...(filterInput?.status ? { status: filterInput.status } : {}),
+      ...(filterInput?.severity ? { severity: filterInput.severity } : {}),
+    };
     return this.prisma.fuelAuditLog.create({
       data: {
         fillUpId: null,
@@ -1453,9 +1534,11 @@ export class FuelService {
         actorEmail: actor.email,
         action: 'REPORT_EXPORTED',
         details: {
-          format: normalizedFormat,
-          from: from ?? null,
-          to: to ?? null,
+          format: input.format,
+          view: input.view ?? 'FUEL_LOG',
+          from: input.from ?? null,
+          to: input.to ?? null,
+          filters,
         },
       },
     });

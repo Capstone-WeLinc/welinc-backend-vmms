@@ -295,8 +295,12 @@ export class FuelController {
   }
   @Roles(UserRole.ADMIN, UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC)
   @Get('anomalies')
-  anomalies(@Req() req: { user: FuelActor }) {
-    return this.fuel.anomalies(req.user);
+  anomalies(
+    @Req() req: { user: FuelActor },
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.fuel.anomalies(req.user, from, to);
   }
   @Roles(UserRole.OPERATIONS)
   @Patch('anomalies/:id')
@@ -379,11 +383,6 @@ export class FuelController {
   @Roles(UserRole.ADMIN, UserRole.OPERATIONS)
   @Post('report/export')
   recordExport(@Body() body: FuelExportDto, @Req() req: { user: FuelActor }) {
-    return this.fuel.recordReportExport(
-      body.format,
-      body.from,
-      body.to,
-      req.user,
-    );
+    return this.fuel.recordReportExport(body, req.user);
   }
 }

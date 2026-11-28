@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsNumber,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -31,4 +32,17 @@ export class AuditMaintenanceCostingPdfExportDto {
   @IsOptional()
   @IsUUID()
   selectedTruckId?: string;
+}
+
+export class AuditMaintenanceReportExportDto {
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from!: string;
+
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to!: string;
+
+  @IsIn(['PDF', 'CSV', 'XLS'])
+  format!: 'PDF' | 'CSV' | 'XLS';
 }
