@@ -765,6 +765,8 @@ model MaintenanceCostingExportAudit {
   actorId            String   @map("actor_id") @db.Uuid
   actorEmail         String   @map("actor_email") @db.VarChar(255)
   format             String   @db.VarChar(10)
+  reportView         String   @default("COSTING") @map("report_view") @db.VarChar(30)
+  filters            Json?    @db.JsonB
   fromDate           DateTime @map("from_date") @db.Date
   toDate             DateTime @map("to_date") @db.Date
   selectedTruckId    String?  @map("selected_truck_id") @db.Uuid

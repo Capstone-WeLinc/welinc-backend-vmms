@@ -5,7 +5,6 @@ import {
   MaintenanceScheduleRescheduleSource,
   MaintenanceStatus,
   Prisma,
-  PrismaClient,
   VehicleStatus,
 } from '@prisma/client';
 import { isFuelEfficiencyAnomaly } from '../../src/modules/vmms/fuel/fuel-math';
@@ -52,7 +51,7 @@ function manilaDateParts(date: Date) {
 }
 
 export async function seedRelationalDemoData(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
 ): Promise<void> {
   const people = suiteSeedPeople();
   const operationsSeed = people.find(
@@ -186,77 +185,72 @@ export async function seedRelationalDemoData(
     },
   });
 
-  const fuelAnomalySetting = await prisma.$transaction(async (tx) => {
-    const previousFuelSetting = await tx.fuelAnomalySetting.findUnique({
+  const previousFuelSetting = await prisma.fuelAnomalySetting.findUnique({
+    where: { id: 'default' },
+  });
+  const fuelThreshold =
+    previousFuelSetting == null
+      ? null
+      : Number(previousFuelSetting.thresholdPercent);
+  const fuelAnomalySetting =
+    fuelThreshold === demoFuelAnomalyThresholdPercent
+      ? previousFuelSetting
+      : await prisma.fuelAnomalySetting.upsert({
+          where: { id: 'default' },
+          update: {
+            thresholdPercent: demoFuelAnomalyThresholdPercent,
+            updatedById: admin.authUserId,
+            updatedByEmail: admin.email.toLowerCase(),
+          },
+          create: {
+            id: 'default',
+            thresholdPercent: demoFuelAnomalyThresholdPercent,
+            updatedById: admin.authUserId,
+            updatedByEmail: admin.email.toLowerCase(),
+          },
+        });
+  if (fuelThreshold !== demoFuelAnomalyThresholdPercent) {
+    await prisma.fuelAnomalyThresholdAudit.create({
+      data: {
+        actorId: admin.authUserId,
+        actorEmail: admin.email.toLowerCase(),
+        previousThreshold: previousFuelSetting?.thresholdPercent ?? null,
+        newThreshold: demoFuelAnomalyThresholdPercent,
+      },
+    });
+  }
+
+  const previousCostingSetting =
+    await prisma.maintenanceCostingSetting.findUnique({
       where: { id: 'default' },
     });
-    const fuelThreshold =
-      previousFuelSetting == null
-        ? null
-        : Number(previousFuelSetting.thresholdPercent);
-    const fuelAnomalySetting =
-      fuelThreshold === demoFuelAnomalyThresholdPercent
-        ? previousFuelSetting
-        : await tx.fuelAnomalySetting.upsert({
-            where: { id: 'default' },
-            update: {
-              thresholdPercent: demoFuelAnomalyThresholdPercent,
-              updatedById: admin.authUserId,
-              updatedByEmail: admin.email.toLowerCase(),
-            },
-            create: {
-              id: 'default',
-              thresholdPercent: demoFuelAnomalyThresholdPercent,
-              updatedById: admin.authUserId,
-              updatedByEmail: admin.email.toLowerCase(),
-            },
-          });
-    if (fuelThreshold !== demoFuelAnomalyThresholdPercent) {
-      await tx.fuelAnomalyThresholdAudit.create({
-        data: {
-          actorId: admin.authUserId,
-          actorEmail: admin.email.toLowerCase(),
-          previousThreshold: previousFuelSetting?.thresholdPercent ?? null,
-          newThreshold: demoFuelAnomalyThresholdPercent,
-        },
-      });
-    }
-
-    const previousCostingSetting =
-      await tx.maintenanceCostingSetting.findUnique({
-        where: { id: 'default' },
-      });
-    const costingThreshold =
-      previousCostingSetting?.threshold == null
-        ? null
-        : Number(previousCostingSetting.threshold);
-    if (costingThreshold !== demoMaintenanceCostThreshold) {
-      await tx.maintenanceCostingSetting.upsert({
-        where: { id: 'default' },
-        update: {
-          threshold: demoMaintenanceCostThreshold,
-          updatedById: admin.authUserId,
-          updatedByEmail: admin.email.toLowerCase(),
-        },
-        create: {
-          id: 'default',
-          threshold: demoMaintenanceCostThreshold,
-          updatedById: admin.authUserId,
-          updatedByEmail: admin.email.toLowerCase(),
-        },
-      });
-      await tx.maintenanceCostingThresholdAudit.create({
-        data: {
-          actorId: admin.authUserId,
-          actorEmail: admin.email.toLowerCase(),
-          previousThreshold: previousCostingSetting?.threshold ?? null,
-          newThreshold: demoMaintenanceCostThreshold,
-        },
-      });
-    }
-
-    return fuelAnomalySetting;
-  });
+  const costingThreshold =
+    previousCostingSetting?.threshold == null
+      ? null
+      : Number(previousCostingSetting.threshold);
+  if (costingThreshold !== demoMaintenanceCostThreshold) {
+    await prisma.maintenanceCostingSetting.upsert({
+      where: { id: 'default' },
+      update: {
+        threshold: demoMaintenanceCostThreshold,
+        updatedById: admin.authUserId,
+        updatedByEmail: admin.email.toLowerCase(),
+      },
+      create: {
+        threshold: demoMaintenanceCostThreshold,
+        updatedById: admin.authUserId,
+        updatedByEmail: admin.email.toLowerCase(),
+      },
+    });
+    await prisma.maintenanceCostingThresholdAudit.create({
+      data: {
+        actorId: admin.authUserId,
+        actorEmail: admin.email.toLowerCase(),
+        previousThreshold: previousCostingSetting?.threshold ?? null,
+        newThreshold: demoMaintenanceCostThreshold,
+      },
+    });
+  }
   if (!fuelAnomalySetting) {
     throw new Error(
       'Cannot seed relational demo records: fuel anomaly threshold was not saved.',

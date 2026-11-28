@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 type SeedPerson = { id: string; email: string; name: string; state: string; roles: { system: string; role: string }[] };
 type SeedFile = { people: SeedPerson[] };
@@ -10,7 +10,7 @@ export function suiteSeedPeople(): SeedPerson[] {
   return (JSON.parse(readFileSync(path, 'utf8')) as SeedFile).people;
 }
 
-export async function seedUsers(prisma: PrismaClient) {
+export async function seedUsers(prisma: Prisma.TransactionClient) {
   const people = suiteSeedPeople();
   for (const person of people) {
     const vmmsRoles = person.roles.filter((assignment) => assignment.system === 'VMMS').map((assignment) => assignment.role);

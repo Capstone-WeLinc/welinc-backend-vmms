@@ -20,6 +20,7 @@ import {
   type MaintenanceCostingActor,
 } from './maintenance-costing.service';
 import {
+  AuditMaintenanceReportExportDto,
   AuditMaintenanceCostingPdfExportDto,
   UpdateMaintenanceCostingThresholdDto,
 } from './maintenance-costing.dto';
@@ -32,8 +33,22 @@ export class MaintenanceCostingController {
   constructor(private readonly costingService: MaintenanceCostingService) {}
 
   @Get()
-  getDashboard(@Query('from') from?: string, @Query('to') to?: string) {
-    return this.costingService.getDashboard(from, to);
+  getDashboard(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('all') all?: string,
+  ) {
+    if (all !== undefined && all !== 'true' && all !== 'false') {
+      throw new BadRequestException('all must be true or false.');
+    }
+    if (all === 'true' && (from || to)) {
+      throw new BadRequestException(
+        'The all-time period cannot be combined with from or to dates.',
+      );
+    }
+    return all === 'true'
+      ? this.costingService.getDashboard(from, to, undefined, true)
+      : this.costingService.getDashboard(from, to);
   }
 
   @Get('export.xlsx')
@@ -74,6 +89,19 @@ export class MaintenanceCostingController {
       body.from,
       body.to,
       body.selectedTruckId,
+      req.user,
+    );
+  }
+
+  @Post('export/report')
+  auditMaintenanceReportExport(
+    @Body() body: AuditMaintenanceReportExportDto,
+    @Req() req: { user: MaintenanceCostingActor },
+  ) {
+    return this.costingService.auditMaintenanceReportExport(
+      body.from,
+      body.to,
+      body.format,
       req.user,
     );
   }

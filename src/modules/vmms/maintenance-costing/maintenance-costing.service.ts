@@ -8,7 +8,8 @@ import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../../../shared/prisma.service';
 
 export type MaintenanceCostingActor = { sub: string; email: string };
-type MaintenanceCostingExportFormat = 'PDF' | 'XLSX';
+type MaintenanceCostingExportFormat = 'PDF' | 'XLSX' | 'XLS' | 'CSV';
+type MaintenanceCostingExportView = 'COSTING' | 'MAINTENANCE_REPORT';
 
 type CostSchedule = {
   id: string;
@@ -201,25 +202,38 @@ function manilaDateString(date: Date) {
 export class MaintenanceCostingService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getDashboard(fromInput?: string, toInput?: string, now = new Date()) {
-    if (Boolean(fromInput) !== Boolean(toInput)) {
+  async getDashboard(
+    fromInput?: string,
+    toInput?: string,
+    now = new Date(),
+    allTime = false,
+  ) {
+    if (allTime && (fromInput || toInput)) {
+      throw new BadRequestException(
+        'The all-time period cannot be combined with from or to dates.',
+      );
+    }
+    if (!allTime && Boolean(fromInput) !== Boolean(toInput)) {
       throw new BadRequestException(
         'Provide both from and to dates, or neither.',
       );
     }
-    const period =
-      fromInput && toInput
+    const today = manilaDateString(now);
+    const period = allTime
+      ? { from: today, to: today }
+      : fromInput && toInput
         ? { from: fromInput, to: toInput }
         : defaultPeriod(now);
-    const from = parseDateOnly(period.from, 'from');
+    const from = allTime ? undefined : parseDateOnly(period.from, 'from');
     const toExclusive = parseDateOnly(nextDate(period.to), 'to');
     const toInclusive = parseDateOnly(period.to, 'to');
-    if (from.getTime() > toInclusive.getTime()) {
+    if (from && from.getTime() > toInclusive.getTime()) {
       throw new BadRequestException('from must be on or before to.');
     }
 
-    const historyMonthStart = monthOffset(manilaMonthKey(from), -2);
-    const historyFrom = parseDateOnly(`${historyMonthStart}-01`, 'from');
+    const historyFrom = from
+      ? parseDateOnly(`${monthOffset(manilaMonthKey(from), -2)}-01`, 'from')
+      : undefined;
     const [vehicles, schedules, setting] = await Promise.all([
       this.prisma.vehicle.findMany({
         where: { deletedAt: null },
@@ -238,7 +252,10 @@ export class MaintenanceCostingService {
           deletedAt: null,
           status: MaintenanceStatus.COMPLETED,
           approvalStatus: MaintenanceApprovalStatus.VERIFIED,
-          completedAt: { gte: historyFrom, lt: toExclusive },
+          completedAt: {
+            ...(historyFrom ? { gte: historyFrom } : {}),
+            lt: toExclusive,
+          },
         },
         select: {
           id: true,
@@ -265,10 +282,14 @@ export class MaintenanceCostingService {
     const totals = new Map<string, number>();
     const monthlyTotals = new Map<string, Map<string, number>>();
     const recordsByVehicle = new Map<string, CostRecord[]>();
+    let earliestCompletion: Date | undefined;
     for (const schedule of schedules as CostSchedule[]) {
       const vehicle = vehicleByPlate.get(schedule.vehicleId);
       if (!vehicle || !schedule.completedAt) continue;
       const cost = scheduleCost(schedule);
+      if (!earliestCompletion || schedule.completedAt < earliestCompletion) {
+        earliestCompletion = schedule.completedAt;
+      }
 
       const month = manilaMonthKey(schedule.completedAt);
       const byMonth =
@@ -276,7 +297,10 @@ export class MaintenanceCostingService {
       byMonth.set(month, (byMonth.get(month) ?? 0) + cost.totalCost);
       monthlyTotals.set(vehicle.id, byMonth);
 
-      if (schedule.completedAt >= from && schedule.completedAt < toExclusive) {
+      if (
+        (allTime || (from && schedule.completedAt >= from)) &&
+        schedule.completedAt < toExclusive
+      ) {
         const currentTotal = totals.get(vehicle.id) ?? 0;
         totals.set(vehicle.id, currentTotal + cost.totalCost);
         const rows = recordsByVehicle.get(vehicle.id) ?? [];
@@ -333,9 +357,17 @@ export class MaintenanceCostingService {
       truckCosts
         .filter((truck) => truck.records.length > 0)
         .sort((left, right) => right.totalCost - left.totalCost)[0] ?? null;
+    const effectivePeriod = allTime
+      ? {
+          from: earliestCompletion
+            ? manilaDateString(earliestCompletion)
+            : today,
+          to: period.to,
+        }
+      : period;
 
     return {
-      period,
+      period: effectivePeriod,
       threshold,
       totalMaintenanceCosts,
       mostCostlyTruck: mostCostlyTruck
@@ -549,6 +581,33 @@ export class MaintenanceCostingService {
     return { recorded: true };
   }
 
+  async auditMaintenanceReportExport(
+    from: string,
+    to: string,
+    format: MaintenanceCostingExportFormat,
+    actor: MaintenanceCostingActor,
+  ) {
+    const fromDate = parseDateOnly(from, 'from');
+    const toDate = parseDateOnly(to, 'to');
+    if (fromDate > toDate) {
+      throw new BadRequestException('from must be on or before to.');
+    }
+    await this.recordExport(
+      format,
+      from,
+      to,
+      undefined,
+      actor,
+      undefined,
+      'MAINTENANCE_REPORT',
+      {
+        dateBasis: 'completedAt',
+        upcomingTableFiltersApplied: false,
+      },
+    );
+    return { recorded: true };
+  }
+
   private scopeTrucks<T extends { vehicleId: string }>(
     trucks: T[],
     selectedTruckId?: string,
@@ -568,6 +627,8 @@ export class MaintenanceCostingService {
     selectedTruckId: string | undefined,
     actor: MaintenanceCostingActor,
     selectedTruckPlate?: string,
+    view: MaintenanceCostingExportView = 'COSTING',
+    filters?: Prisma.InputJsonValue,
   ) {
     await this.prisma.maintenanceCostingExportAudit.create({
       data: {
@@ -578,6 +639,8 @@ export class MaintenanceCostingService {
         toDate: parseDateOnly(to, 'to'),
         selectedTruckId: selectedTruckId ?? null,
         selectedTruckPlate: selectedTruckPlate ?? null,
+        reportView: view,
+        filters,
       },
     });
   }

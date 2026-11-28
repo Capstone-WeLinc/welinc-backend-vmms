@@ -1,15 +1,18 @@
 import {
   IsBoolean,
   IsDateString,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   Max,
   Min,
   MinLength,
+  ValidateNested,
   ValidateIf,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
@@ -65,11 +68,70 @@ export class UpdateFuelStationDto {
   @IsBoolean()
   isActive?: boolean;
 }
-export class FuelExportDto {
-  @IsString() @MinLength(1) format!: string;
-  @IsOptional() @IsString() from?: string;
-  @IsOptional() @IsString() to?: string;
+export class FuelReportExportFiltersDto {
+  @IsOptional()
+  @IsIn([
+    'ALL',
+    'TODAY',
+    'THIS_WEEK',
+    'THIS_MONTH',
+    'LAST_MONTH',
+    'THIS_YEAR',
+    'MONTHLY',
+    'BIMONTHLY',
+    'SEMIANNUAL',
+    'ANNUAL',
+    'CUSTOM',
+  ])
+  periodPreset?: string;
+
+  @IsOptional()
+  @IsUUID()
+  vehicleId?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  entryDate?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  searchApplied?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  stationFilterApplied?: boolean;
+
+  @IsOptional()
+  @IsIn(['OPEN', 'RESOLVED'])
+  status?: string;
+
+  @IsOptional()
+  @IsIn(['OPEN', 'DUE', 'ESCALATED', 'CRITICAL', 'RESOLVED'])
+  severity?: string;
 }
+
+export class FuelExportDto {
+  @IsIn(['csv', 'excel', 'pdf', 'print'])
+  format!: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from?: string;
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to?: string;
+
+  @IsOptional()
+  @IsIn(['FUEL_LOG', 'FLEET_WIDE', 'PER_VEHICLE', 'ANOMALY_LOG'])
+  view?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => FuelReportExportFiltersDto)
+  filters?: FuelReportExportFiltersDto;
+}
+
 export class UpdateFuelAnomalyThresholdDto {
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
