@@ -5,7 +5,6 @@ import {
 } from '../../src/modules/vmms/maintenance-schedules/time-interval';
 import {
   Prisma,
-  PrismaClient,
   MaintenanceStatus,
   MaintenanceApprovalStatus,
   MaintenancePriority,
@@ -24,7 +23,7 @@ function reconcileSeedOdometerReading(
     : Math.min(fixtureReading, vehicleOdometer);
 }
 
-export async function seedVmms(prisma: PrismaClient) {
+export async function seedVmms(prisma: Prisma.TransactionClient) {
   console.log('Ensuring checklist templates for VMMS...');
 
   // Fetch relations from DB
@@ -316,6 +315,12 @@ export async function seedVmms(prisma: PrismaClient) {
     overdueFromStatus?: MaintenanceStatus;
     partsCost?: number;
     laborCost?: number;
+    parts?: {
+      checklistItem: string;
+      partsUsed: string;
+      quantity: number;
+      materialCost: number;
+    }[];
   };
 
   const scheduleFixtures: SeedScheduleFixture[] = [
@@ -335,6 +340,14 @@ export async function seedVmms(prisma: PrismaClient) {
       maintenanceClass: 'PREVENTIVE',
       partsCost: 1200,
       laborCost: 450,
+      parts: [
+        {
+          checklistItem: 'Replace oil filter',
+          partsUsed: 'Engine oil and oil filter',
+          quantity: 1,
+          materialCost: 1200,
+        },
+      ],
     },
     {
       identity: 'cak-engine-tune-up-history',
@@ -352,6 +365,14 @@ export async function seedVmms(prisma: PrismaClient) {
       maintenanceClass: 'PREVENTIVE',
       partsCost: 2400,
       laborCost: 900,
+      parts: [
+        {
+          checklistItem: 'Replace spark plugs',
+          partsUsed: 'Spark plugs',
+          quantity: 4,
+          materialCost: 2400,
+        },
+      ],
     },
     {
       identity: 'wob-oil-change-history',
@@ -369,6 +390,14 @@ export async function seedVmms(prisma: PrismaClient) {
       maintenanceClass: 'PREVENTIVE',
       partsCost: 1100,
       laborCost: 450,
+      parts: [
+        {
+          checklistItem: 'Replace oil filter',
+          partsUsed: 'Engine oil and oil filter',
+          quantity: 1,
+          materialCost: 1100,
+        },
+      ],
     },
     {
       identity: 'pxw-tire-rotation-history',
@@ -385,6 +414,14 @@ export async function seedVmms(prisma: PrismaClient) {
       maintenanceClass: 'PREVENTIVE',
       partsCost: 100,
       laborCost: 350,
+      parts: [
+        {
+          checklistItem: 'Rotate tires according to pattern',
+          partsUsed: 'Wheel balancing weights',
+          quantity: 4,
+          materialCost: 100,
+        },
+      ],
     },
     {
       identity: 'tgd-engine-tune-up-history',
@@ -402,6 +439,14 @@ export async function seedVmms(prisma: PrismaClient) {
       maintenanceClass: 'PREVENTIVE',
       partsCost: 3200,
       laborCost: 1200,
+      parts: [
+        {
+          checklistItem: 'Replace spark plugs',
+          partsUsed: 'Spark plugs',
+          quantity: 4,
+          materialCost: 3200,
+        },
+      ],
     },
     {
       identity: 'nre-general-inspection-history',
@@ -418,6 +463,14 @@ export async function seedVmms(prisma: PrismaClient) {
       maintenanceClass: 'PREVENTIVE',
       partsCost: 900,
       laborCost: 650,
+      parts: [
+        {
+          checklistItem: 'Inspect wiper blades',
+          partsUsed: 'Wiper blades',
+          quantity: 2,
+          materialCost: 900,
+        },
+      ],
     },
     {
       identity: 'tgd-outsourced-brake-repair',
@@ -433,6 +486,14 @@ export async function seedVmms(prisma: PrismaClient) {
       maintenanceClass: 'REPAIR',
       partsCost: 4500,
       laborCost: 1600,
+      parts: [
+        {
+          checklistItem: 'Check brake pad thickness',
+          partsUsed: 'Brake pads',
+          quantity: 1,
+          materialCost: 4500,
+        },
+      ],
     },
     {
       identity: 'ndg-tire-rotation-upcoming',
@@ -508,6 +569,14 @@ export async function seedVmms(prisma: PrismaClient) {
       progressState: 'SUBMITTED',
       partsCost: 150,
       laborCost: 400,
+      parts: [
+        {
+          checklistItem: 'Check all fluid levels',
+          partsUsed: 'Coolant',
+          quantity: 1,
+          materialCost: 150,
+        },
+      ],
     },
     {
       identity: 'tgd-oil-change-time-overdue',
@@ -691,6 +760,67 @@ export async function seedVmms(prisma: PrismaClient) {
       isCompleted ||
       fixture.status === MaintenanceStatus.DONE ||
       progressState === 'SUBMITTED';
+    const parts = fixture.parts ?? [];
+    const itemizedPartsCost = parts.reduce(
+      (total, part) => total + part.materialCost,
+      0,
+    );
+    const invalidPart = parts.find(
+      (part) =>
+        !checklistItems.includes(part.checklistItem) ||
+        !part.partsUsed.trim() ||
+        !Number.isSafeInteger(part.quantity) ||
+        part.quantity <= 0 ||
+        !Number.isFinite(part.materialCost) ||
+        part.materialCost < 0,
+    );
+    if (
+      itemizedPartsCost !== (fixture.partsCost ?? 0) ||
+      (parts.length > 0 && !checklistComplete) ||
+      invalidPart
+    ) {
+      throw new Error(
+        `Seeded parts for "${fixture.identity}" must match its parts cost and completed checklist items.`,
+      );
+    }
+    const partsByChecklistItem = new Map(
+      parts.map((part) => [part.checklistItem, part]),
+    );
+    if (partsByChecklistItem.size !== parts.length) {
+      throw new Error(
+        `Seeded parts for "${fixture.identity}" must use distinct checklist items.`,
+      );
+    }
+    const executionItems = checklistItems.map((item, itemIndex) => {
+      const part = partsByChecklistItem.get(item);
+      return {
+        id: `${fixture.identity}:execution-${itemIndex + 1}`,
+        label: item,
+        status: part ? 'changed' : 'checked',
+        note: part
+          ? `Replaced ${part.partsUsed} during synthetic service.`
+          : `Synthetic ${fixture.title.toLowerCase()} check recorded.`,
+      };
+    });
+    const partDetails: Record<
+      string,
+      {
+        partsUsed: string;
+        quantity: number;
+        materialCost: number;
+        attachments: never[];
+      }
+    > = {};
+    for (const [itemIndex, item] of checklistItems.entries()) {
+      const part = partsByChecklistItem.get(item);
+      if (!part) continue;
+      partDetails[executionItems[itemIndex].id] = {
+        partsUsed: part.partsUsed,
+        quantity: part.quantity,
+        materialCost: part.materialCost,
+        attachments: [],
+      };
+    }
     const workOrderProgress = hasWorkProgress
       ? {
           checklist: checklistItems.map((item, itemIndex) => {
@@ -706,6 +836,7 @@ export async function seedVmms(prisma: PrismaClient) {
                 : {}),
             };
           }),
+          ...(parts.length > 0 ? { executionItems, partDetails } : {}),
           ...(fixture.overdueFromStatus
             ? { overdueFromStatus: fixture.overdueFromStatus }
             : {}),

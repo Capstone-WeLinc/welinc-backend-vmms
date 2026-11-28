@@ -1,8 +1,8 @@
-import { PrismaClient, VehicleStatus } from '@prisma/client';
+import { Prisma, VehicleStatus } from '@prisma/client';
 import { seedId } from './seed-id';
 import { suiteSeedPeople } from './users.seed';
 
-export async function seedVehicles(prisma: PrismaClient) {
+export async function seedVehicles(prisma: Prisma.TransactionClient) {
   console.log('Ensuring sample vehicles...');
 
   const garageNames = ['Marikina', 'Sta. Rosa', 'Pulilan'] as const;
