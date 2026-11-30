@@ -3,93 +3,127 @@ require('ts-node/register');
 require('tsconfig-paths/register');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { demoFleet } = require('../prisma/seeds/demo-fleet');
+const { seedId } = require('../prisma/seeds/seed-id');
 const { seedVmms } = require('../prisma/seeds/vmms.seed');
 
-test('VMMS seed preserves fixtures without duplicate pending recurrence', async () => {
-  const rows = [];
-  const templateUpserts = [];
-  const templateRows = new Map();
+test('maintenance seed covers every demo truck and refreshes the same work orders', async (t) => {
+  // After midnight in Manila, still November 29 in UTC.
+  const runAt = Date.parse('2026-11-29T18:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now: runAt });
+  const dayMs = 86_400_000;
+  const chiefByGarage = {
+    'Sta. Rosa': 'vmms.chief@welinc.com',
+    Marikina: 'vmms.chief2@welinc.com',
+    Pulilan: 'vmms.chief3@welinc.com',
+  };
+  const schedules = new Map();
+  const templates = new Map();
   const checklistItems = new Map();
-  const normalize = value => value.replace(/^ +| +$/g, '').toLowerCase();
-  const sameIdentity = (a, b) => normalize(a.vehicleId) === normalize(b.vehicleId)
-    && normalize(a.title) === normalize(b.title);
+  const providers = [];
+  let sequence = 0;
   const prisma = {
-    garage: { findMany: async () => ['Sta. Rosa', 'Marikina', 'Pulilan'].map(name => ({ id: name, name })) },
-    vehicle: { findMany: async () => [
-      ['NDG 5821', 'Marikina'], ['CAK 9043', 'Sta. Rosa'], ['WOB 2947', 'Pulilan'],
-      ['PXW 382', 'Marikina'], ['TGD 908', 'Sta. Rosa'], ['NRE 471', 'Pulilan'],
-    ].map(([plateNumber, branch]) => ({ plateNumber, garageId: branch })) },
-    mechanic: { findMany: async () => ['Juan dela Cruz', 'Pedro Santos', 'Rommel Cruz', 'Isabel Reyes', 'Carl Santos'].map((name, i) => ({
-      name, userId: `user-${i}`, isOutsourced: false,
-    })) },
-    user: { findMany: async () => [{ id: 'chief-user', name: 'Chief Mechanic', email: 'chief@example.test' }] },
+    garage: { findMany: async () => Object.keys(chiefByGarage).map(name => ({ id: name, name })) },
+    vehicle: { findMany: async ({ where }) => demoFleet
+      .filter(truck => where.plateNumber.in.includes(truck.plateNumber))
+      .map(truck => ({ ...truck, garageId: truck.garageName })) },
+    mechanic: { findMany: async ({ where }) => where.role === 'CHIEF_MECHANIC'
+      ? Object.values(chiefByGarage).map(email => ({ userId: email, email, name: email }))
+      : where.name.in.map(name => ({ name, userId: name, isOutsourced: false })) },
     checklistTemplate: {
-      findUnique: async ({ where }) => templateRows.get(where.type) ?? null,
-      upsert: async args => {
-        templateUpserts.push(args);
-        const existing = templateRows.get(args.where.type);
-        const row = existing ?? { id: args.create.type, ...args.create };
-        templateRows.set(args.where.type, row);
-        return row;
+      findUnique: async ({ where }) => templates.get(where.type),
+      upsert: async ({ where, create, update }) => {
+        assert.deepEqual(update, {});
+        if (!templates.has(where.type)) templates.set(where.type, { id: where.type, ...create });
+        return templates.get(where.type);
       },
     },
     checklistItem: {
       findMany: async ({ where }) => checklistItems.get(where.checklistTemplateId) ?? [],
       createMany: async ({ data }) => {
-        const existing = checklistItems.get(data[0].checklistTemplateId) ?? [];
-        checklistItems.set(data[0].checklistTemplateId, [
-          ...existing,
-          ...data.map(({ text }) => ({ text })),
-        ]);
-        return { count: data.length };
+        for (const item of data) {
+          const items = checklistItems.get(item.checklistTemplateId) ?? [];
+          items.push(item);
+          checklistItems.set(item.checklistTemplateId, items);
+        }
       },
     },
+    outsourcedProvider: {
+      findMany: async () => providers,
+      create: async ({ data }) => providers.push(data),
+    },
     maintenanceSchedule: {
-      count: async () => rows.length,
-      upsert: async ({ where, create }) => {
-        const existing = where.id
-          ? rows.find(row => row.id === where.id)
-          : rows.find(row => row.previousScheduleId === where.previousScheduleId);
-        if (existing) return existing;
-        const data = create;
-        if (data.status === 'PENDING') {
-          assert.ok(!rows.some(row => row.status === 'PENDING' && sameIdentity(row, data)),
-            `Duplicate pending schedule: ${data.vehicleId} / ${data.title}`);
-        }
-        const row = { ...data };
-        rows.push(row);
+      findMany: async ({ where }) => [...schedules.values()].filter(row => row.status === where.status),
+      findUnique: async ({ where }) => where.id
+        ? schedules.get(where.id)
+        : [...schedules.values()].find(row => row.previousScheduleId === where.previousScheduleId),
+      upsert: async ({ where, create, update }) => {
+        const existing = schedules.get(where.id);
+        const row = existing ? { ...existing, ...update } : create;
+        schedules.set(where.id, row);
         return row;
       },
     },
-    $queryRaw: async () => [{ logNumber: 'MLG-20260101-0001' }],
+    $queryRaw: async (sql) => {
+      sequence++;
+      if (sql.join('').includes('maintenance_log_number_seq')) return [{ logNumber: 'MLG-' + sequence }];
+      assert.match(sql.join(''), /maintenance_schedule_work_order_number_seq/);
+      return [{ suffix: String(sequence) }];
+    },
   };
 
   await seedVmms(prisma);
-
-  assert.equal(templateUpserts.length, 5);
-  for (const template of templateUpserts) assert.deepEqual(template.update, {});
-  assert.equal(rows.filter(row => !row.previousScheduleId).length, 48);
-  const garageByPlate = new Map([
-    ['NDG 5821', 'Marikina'], ['CAK 9043', 'Sta. Rosa'], ['WOB 2947', 'Pulilan'],
-    ['PXW 382', 'Marikina'], ['TGD 908', 'Sta. Rosa'], ['NRE 471', 'Pulilan'],
-  ]);
-  for (const row of rows) assert.equal(row.garageId, garageByPlate.get(row.vehicleId));
-  const inspections = rows.filter(row => row.vehicleId === 'NRE 471' && row.title === 'General Inspection');
-  assert.equal(inspections.filter(row => row.status === 'COMPLETED').length, 1);
-  assert.equal(inspections.filter(row => row.status === 'PENDING').length, 1);
-  assert.equal(inspections.find(row => row.status === 'PENDING').previousScheduleId, undefined);
-  const recurring = rows.filter(row => row.previousScheduleId);
-  assert.ok(recurring.length > 0);
-  assert.equal(recurring.filter(row => row.status === 'OVERDUE').length, 2);
-  assert.equal(recurring.filter(row => row.status === 'DUE').length, 2);
-  for (const row of recurring) {
-    const previous = rows.find(candidate => candidate.id === row.previousScheduleId);
-    assert.equal(previous.status, 'COMPLETED');
-    assert.ok(sameIdentity(previous, row));
+  assert.equal(demoFleet.length, 36);
+  const windowStart = Date.parse('2025-11-30T00:00:00Z');
+  const windowEnd = Date.parse('2026-11-30T00:00:00Z');
+  for (const truck of demoFleet) {
+    let previousReading = truck.startOdometer;
+    for (let quarter = 1; quarter <= 4; quarter++) {
+      const id = seedId(`schedule:annual-pms:${truck.plateNumber}:${quarter}`);
+      const row = schedules.get(id);
+      assert.ok(row, `missing quarterly maintenance for ${truck.plateNumber}`);
+      assert.equal(row.vehicleId, truck.plateNumber);
+      assert.equal(row.garageId, truck.garageName);
+      assert.equal(row.chiefMechanicId, chiefByGarage[truck.garageName]);
+      assert.equal(row.status, 'COMPLETED');
+      assert.equal(row.workOrderProgress.maintenanceClass, 'PREVENTIVE');
+      const elapsed = row.completedAt.getTime() - windowStart;
+      const quarterDays = (windowEnd - windowStart) / 4;
+      assert.ok(elapsed >= (quarter - 1) * quarterDays && elapsed < quarter * quarterDays);
+      assert.ok(row.odometerReading >= previousReading && row.odometerReading <= truck.odometer);
+      previousReading = row.odometerReading;
+      const date = row.createdAt.toISOString().slice(0, 10).replaceAll('-', '');
+      assert.match(row.workOrderNumber, new RegExp('^WO-' + date + '-[0-9]{6}$'));
+    }
+    if (truck.status === 'UNDER_MAINTENANCE') {
+      assert.equal(schedules.get(seedId(`schedule:active-pms:${truck.plateNumber}`)).status, 'IN_PROGRESS');
+    }
   }
 
-  const firstRunCount = rows.length;
+  const original = new Map(schedules);
+  t.mock.timers.setTime(runAt + dayMs);
   await seedVmms(prisma);
-  assert.equal(rows.length, firstRunCount);
-  assert.equal(templateUpserts.length, 5);
+  assert.equal(providers.length, 1);
+  assert.equal(templates.size, 5);
+  assert.equal(schedules.size, original.size);
+  const pending = new Set();
+  const recurring = [...schedules.values()].filter(row => row.previousScheduleId);
+  assert.ok(recurring.length > 0);
+  for (const row of schedules.values()) {
+    const prior = original.get(row.id);
+    assert.equal(row.workOrderNumber, prior.workOrderNumber);
+    assert.equal(row.logNumber, prior.logNumber);
+    assert.equal(row.createdAt.getTime(), prior.createdAt.getTime() + dayMs);
+    if (row.status === 'PENDING') {
+      const key = JSON.stringify([row.vehicleId, row.title]);
+      assert.ok(!pending.has(key), `duplicate pending schedule ${key}`);
+      pending.add(key);
+    }
+  }
+  for (const successor of recurring) {
+    const predecessor = schedules.get(successor.previousScheduleId);
+    assert.equal(predecessor.status, 'COMPLETED');
+    assert.equal(predecessor.vehicleId, successor.vehicleId);
+    assert.equal(predecessor.title, successor.title);
+  }
 });

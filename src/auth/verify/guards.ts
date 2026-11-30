@@ -79,7 +79,7 @@ export async function checkPerson(
  */
 export function requireService(
   scope: string,
-  clientId?: string,
+  ...clientIds: string[]
 ): Type<CanActivate> {
   @Injectable()
   class RequireServiceGuard implements CanActivate {
@@ -98,7 +98,7 @@ export function requireService(
       if (!token.scopes.includes(scope)) {
         throw missingScope(scope);
       }
-      if (clientId && token.clientId !== clientId) {
+      if (clientIds.length && !clientIds.includes(token.clientId)) {
         throw wrongServiceClient();
       }
       request.service = token;
@@ -108,9 +108,9 @@ export function requireService(
   return RequireServiceGuard;
 }
 
-/** `@ServiceRoute('scope', 'client-id')` optionally binds a route to one service client. */
-export const ServiceRoute = (scope: string, clientId?: string) =>
+/** `@ServiceRoute('scope', 'client-id')` optionally restricts a route to the listed service clients. */
+export const ServiceRoute = (scope: string, ...clientIds: string[]) =>
   applyDecorators(
     SetMetadata(SERVICE_ROUTE_KEY, scope),
-    UseGuards(requireService(scope, clientId)),
+    UseGuards(requireService(scope, ...clientIds)),
   );

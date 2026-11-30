@@ -15,7 +15,7 @@ import { ServiceRoute } from '../../../auth/verify/guards';
 export class FleetController {
   constructor(private readonly prisma: PrismaService) {}
 
-  @ServiceRoute('fleet.read', 'bms')
+  @ServiceRoute('fleet.read', 'bms', 'vrms')
   @Get('vehicles')
   async vehicles(
     @Query('garageId', new ParseUUIDPipe({ optional: true }))
@@ -53,7 +53,7 @@ export class FleetController {
     };
   }
 
-  @ServiceRoute('fleet.read', 'bms')
+  @ServiceRoute('fleet.read', 'bms', 'vrms')
   @Get('vehicles/:id')
   async vehicle(
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -88,7 +88,7 @@ export class FleetController {
     };
   }
 
-  @ServiceRoute('fleet.read', 'bms')
+  @ServiceRoute('fleet.read', 'bms', 'vrms')
   @Get('garages')
   async garages(@Res({ passthrough: true }) response: Response) {
     response.setHeader('Cache-Control', 'no-store');

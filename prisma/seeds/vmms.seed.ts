@@ -13,15 +13,7 @@ import {
   MaintenanceIntervalType,
 } from '@prisma/client';
 import { seedId } from './seed-id';
-
-function reconcileSeedOdometerReading(
-  fixtureReading: number | null | undefined,
-  vehicleOdometer: number,
-): number | null | undefined {
-  return fixtureReading == null
-    ? fixtureReading
-    : Math.min(fixtureReading, vehicleOdometer);
-}
+import { demoFleet } from './demo-fleet';
 
 export async function seedVmms(prisma: Prisma.TransactionClient) {
   console.log('Ensuring checklist templates for VMMS...');
@@ -31,14 +23,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     where: { isActive: true, deletedAt: null },
     orderBy: { name: 'asc' },
   });
-  const seededVehiclePlates = [
-    'NDG 5821',
-    'CAK 9043',
-    'WOB 2947',
-    'PXW 382',
-    'TGD 908',
-    'NRE 471',
-  ];
+  const seededVehiclePlates = demoFleet.map((truck) => truck.plateNumber);
   const vehicleRows = await prisma.vehicle.findMany({
     where: {
       plateNumber: { in: seededVehiclePlates },
@@ -124,6 +109,20 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       'Cannot seed maintenance schedules: no active VMMS Chief Mechanic directory rows exist.',
     );
   }
+  const chiefEmailByBranch: Record<string, string> = {
+    'Sta. Rosa': 'vmms.chief@welinc.com',
+    Marikina: 'vmms.chief2@welinc.com',
+    Pulilan: 'vmms.chief3@welinc.com',
+  };
+  const chiefByGarageId = new Map(
+    garages.map((garage, index) => [
+      garage.id,
+      chiefMechanics.find(
+        (chief) =>
+          chief.email?.toLowerCase() === chiefEmailByBranch[garage.name],
+      ) ?? chiefMechanics[index % chiefMechanics.length],
+    ]),
+  );
 
   const checklistTemplatesData = [
     {
@@ -263,12 +262,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     }
     return new Date(`${year}-${month}-${day}T00:00:00.000Z`);
   };
-  const maintenanceFixtureAnchor = new Date('2026-08-25T00:00:00.000Z');
-  const maintenanceFixtureOffset =
-    manilaCalendarDate(new Date()).getTime() -
-    maintenanceFixtureAnchor.getTime();
-  const shiftMaintenanceFixtureDate = (date: Date) =>
-    new Date(date.getTime() + maintenanceFixtureOffset);
+  const maintenanceFixtureAnchor = manilaCalendarDate(new Date());
 
   const templateByType = new Map(
     seededTemplates.map((template) => [template.type, template]),
@@ -308,7 +302,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     bufferDistanceKm?: number;
     intervalType?: MaintenanceIntervalType;
     dueOffsetKm?: number;
-    serviceOffsetKm?: number;
     timeDueInDays?: number;
     maintenanceClass?: 'REPAIR' | 'PREVENTIVE';
     progressState?: 'IN_PROGRESS' | 'SUBMITTED';
@@ -336,7 +329,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.ODOMETER,
       intervalKm: 5000,
       bufferDistanceKm: 500,
-      serviceOffsetKm: 1000,
       maintenanceClass: 'PREVENTIVE',
       partsCost: 1200,
       laborCost: 450,
@@ -361,7 +353,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.ODOMETER,
       intervalKm: 15000,
       bufferDistanceKm: 1000,
-      serviceOffsetKm: 2000,
       maintenanceClass: 'PREVENTIVE',
       partsCost: 2400,
       laborCost: 900,
@@ -386,7 +377,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.ODOMETER,
       intervalKm: 4000,
       bufferDistanceKm: 400,
-      serviceOffsetKm: 1200,
       maintenanceClass: 'PREVENTIVE',
       partsCost: 1100,
       laborCost: 450,
@@ -410,7 +400,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       accountType: AccountType.IN_HOUSE,
       triggerType: MaintenanceTriggerType.TIME,
       intervalType: MaintenanceIntervalType.QUARTERLY,
-      serviceOffsetKm: 500,
       maintenanceClass: 'PREVENTIVE',
       partsCost: 100,
       laborCost: 350,
@@ -435,7 +424,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.ODOMETER,
       intervalKm: 20000,
       bufferDistanceKm: 1000,
-      serviceOffsetKm: 3000,
       maintenanceClass: 'PREVENTIVE',
       partsCost: 3200,
       laborCost: 1200,
@@ -459,7 +447,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       accountType: AccountType.IN_HOUSE,
       triggerType: MaintenanceTriggerType.TIME,
       intervalType: MaintenanceIntervalType.SEMI_ANNUALLY,
-      serviceOffsetKm: 2500,
       maintenanceClass: 'PREVENTIVE',
       partsCost: 900,
       laborCost: 650,
@@ -482,7 +469,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       mechanicIndex: 0,
       accountType: AccountType.OUTSOURCED,
       triggerType: MaintenanceTriggerType.MANUAL,
-      serviceOffsetKm: 500,
       maintenanceClass: 'REPAIR',
       partsCost: 4500,
       laborCost: 1600,
@@ -644,7 +630,55 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     return previous;
   };
 
-  const maintenanceSchedulesData = scheduleFixtures.map((fixture, index) => {
+  const windowStart = subtractTimeInterval(maintenanceFixtureAnchor, {
+    value: 12,
+    unit: 'MONTHS',
+  });
+  const windowDays =
+    (maintenanceFixtureAnchor.getTime() - windowStart.getTime()) /
+    dayMilliseconds;
+  const services = [
+    'Oil Change',
+    'Brake Inspection',
+    'Tire Rotation',
+    'General Inspection',
+  ];
+  for (const [index, truck] of demoFleet.entries()) {
+    for (const [quarter, title] of services.entries()) {
+      // Stagger workshop visits across the quarter for each garage.
+      const createdDaysAgo =
+        Math.floor((windowDays * (4 - quarter)) / 4) - ((index * 7) % 83);
+      scheduleFixtures.push({
+        identity: `annual-pms:${truck.plateNumber}:${quarter + 1}`,
+        vehiclePlate: truck.plateNumber,
+        title,
+        createdDaysAgo,
+        status: MaintenanceStatus.COMPLETED,
+        priority: MaintenancePriority.MEDIUM,
+        mechanicIndex: (index + quarter) % mechanics.length,
+        accountType: AccountType.IN_HOUSE,
+        triggerType: MaintenanceTriggerType.MANUAL,
+        maintenanceClass: 'PREVENTIVE',
+        laborCost: [450, 650, 350, 500][quarter],
+      });
+    }
+    if (truck.status === 'UNDER_MAINTENANCE') {
+      scheduleFixtures.push({
+        identity: `active-pms:${truck.plateNumber}`,
+        vehiclePlate: truck.plateNumber,
+        title: 'General Inspection',
+        createdDaysAgo: 1,
+        status: MaintenanceStatus.IN_PROGRESS,
+        priority: MaintenancePriority.MEDIUM,
+        mechanicIndex: index % mechanics.length,
+        accountType: AccountType.IN_HOUSE,
+        triggerType: MaintenanceTriggerType.MANUAL,
+        progressState: 'IN_PROGRESS',
+      });
+    }
+  }
+
+  const maintenanceSchedulesData = scheduleFixtures.map((fixture) => {
     const vehicle = vehicles.find(
       (entry) => entry.plateNumber === fixture.vehiclePlate,
     );
@@ -654,7 +688,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       );
     }
     const mechanic = mechanics[fixture.mechanicIndex];
-    const chiefMechanic = chiefMechanics[index % chiefMechanics.length];
+    const chiefMechanic = chiefByGarageId.get(vehicle.garageId);
     const checklistTemplate = templateByType.get(fixture.title);
     const checklistItems = checklistItemsByType.get(fixture.title);
     if (!checklistTemplate || !checklistItems?.length) {
@@ -671,22 +705,19 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       );
     }
 
-    const rawCreatedAt = fixtureDate(-fixture.createdDaysAgo);
-    const createdAt = shiftMaintenanceFixtureDate(rawCreatedAt);
+    const createdAt = fixtureDate(-fixture.createdDaysAgo);
     const isCompleted = fixture.status === MaintenanceStatus.COMPLETED;
-    let odometerReading = vehicle.odometer;
+    const truck = demoFleet.find(
+      (entry) => entry.plateNumber === fixture.vehiclePlate,
+    )!;
+    const distanceSinceService = Math.round(
+      ((truck.odometer - truck.startOdometer) * fixture.createdDaysAgo) /
+        windowDays,
+    );
+    const odometerReading = isCompleted
+      ? Math.max(1, vehicle.odometer - distanceSinceService)
+      : vehicle.odometer;
     let startingReferenceReadingKm: number | null = null;
-    const serviceOffsetKm = fixture.serviceOffsetKm;
-    if (
-      isCompleted &&
-      serviceOffsetKm != null &&
-      (!Number.isSafeInteger(serviceOffsetKm) || serviceOffsetKm <= 0)
-    ) {
-      throw new Error(
-        `Cannot seed completed schedule "${fixture.identity}": service offset must be positive.`,
-      );
-    }
-
     if (fixture.triggerType === MaintenanceTriggerType.ODOMETER) {
       const intervalKm = fixture.intervalKm;
       if (
@@ -699,15 +730,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         );
       }
       if (isCompleted) {
-        if (serviceOffsetKm == null) {
-          throw new Error(
-            `Cannot seed completed schedule "${fixture.identity}": service offset must be positive.`,
-          );
-        }
-        odometerReading = reconcileSeedOdometerReading(
-          Math.max(1, vehicle.odometer - serviceOffsetKm),
-          vehicle.odometer,
-        )!;
         startingReferenceReadingKm = odometerReading - intervalKm;
       } else {
         const dueOffsetKm = fixture.dueOffsetKm ?? 0;
@@ -723,11 +745,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
           `Cannot seed schedule "${fixture.identity}": odometer values do not fit the current vehicle reading.`,
         );
       }
-    } else if (isCompleted && serviceOffsetKm != null) {
-      odometerReading = reconcileSeedOdometerReading(
-        Math.max(1, vehicle.odometer - serviceOffsetKm),
-        vehicle.odometer,
-      )!;
     }
 
     let startReferenceDate: Date | null = null;
@@ -739,16 +756,14 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         );
       }
       const targetDueFixtureDate = isCompleted
-        ? rawCreatedAt
+        ? createdAt
         : fixtureDate(fixture.timeDueInDays ?? 30);
-      if (targetDueFixtureDate < rawCreatedAt) {
+      if (targetDueFixtureDate < createdAt) {
         throw new Error(
           `Cannot seed schedule "${fixture.identity}": target due date precedes its creation date.`,
         );
       }
-      startReferenceDate = shiftMaintenanceFixtureDate(
-        subtractTimeInterval(targetDueFixtureDate, interval),
-      );
+      startReferenceDate = subtractTimeInterval(targetDueFixtureDate, interval);
     }
 
     const progressState = fixture.progressState;
@@ -896,6 +911,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalType: fixture.intervalType,
       startReferenceDate: startReferenceDate ?? undefined,
       startDate: createdAt,
+      targetDueDate: isCompleted ? createdAt : undefined,
       chiefMechanicId: chiefMechanic.userId,
       chiefMechanic: chiefMechanic.name,
       assignedMechanicId,
@@ -968,6 +984,14 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         isActive: true,
       },
     });
+  }
+
+  async function newWorkOrderNumber(createdAt: Date) {
+    const [row] = await prisma.$queryRaw<Array<{ suffix: string }>>`
+      SELECT nextval('maintenance_schedule_work_order_number_seq')::text AS suffix
+    `;
+    const day = createdAt.toISOString().slice(0, 10).replaceAll('-', '');
+    return `WO-${day}-${row.suffix.padStart(6, '0')}`;
   }
 
   const createNextSeedMaintenanceSchedule = async (completedSchedule: any) => {
@@ -1106,7 +1130,13 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const nextSchedule = await prisma.maintenanceSchedule.upsert({
       where: { id: recurrenceId },
       update: nextScheduleData,
-      create: { id: recurrenceId, ...nextScheduleData },
+      create: {
+        id: recurrenceId,
+        ...nextScheduleData,
+        ...(existingSuccessor
+          ? {}
+          : { workOrderNumber: await newWorkOrderNumber(referenceDate) }),
+      },
     });
     if (nextSchedule.status === MaintenanceStatus.PENDING) {
       registerPendingSchedule(nextSchedule);
@@ -1225,7 +1255,13 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const createdSchedule = await prisma.maintenanceSchedule.upsert({
       where: { id: scheduleId },
       update: updateData,
-      create: { ...createData, id: scheduleId },
+      create: {
+        ...createData,
+        id: scheduleId,
+        ...(existingSchedule
+          ? {}
+          : { workOrderNumber: await newWorkOrderNumber(schedule.createdAt) }),
+      },
     });
     createdMaintenanceSchedulesCount += 1;
     if (createdSchedule.status === MaintenanceStatus.PENDING) {
