@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seedVehicles } from './vehicles.seed.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+require('ts-node/register');
+const { seedVehicles } = require('./vehicles.seed');
 
 const branches = [
   { id: 'garage-marikina', name: 'Marikina' },
@@ -16,12 +20,18 @@ function createPrismaMock(garages = branches, existingVehicles = []) {
     auditRows,
     garage: { findMany: async () => garages },
     vehicle: {
+      findMany: async () => existingVehicles,
       upsert: async (args) => {
         upserts.push(args);
         const existing = existingVehicles.find(
           (vehicle) => vehicle.plateNumber === args.where.plateNumber,
         );
-        return existing ?? { ...args.create, createdAt: new Date('2026-01-01T12:00:00.000Z') };
+        return (
+          existing ?? {
+            ...args.create,
+            createdAt: new Date('2026-01-01T12:00:00.000Z'),
+          }
+        );
       },
     },
     vehicleAuditLog: {
@@ -37,31 +47,34 @@ test('seeded vehicles receive registered garage IDs and synthetic odometer histo
   const prisma = createPrismaMock();
   await seedVehicles(prisma);
 
-  const expected = [
-    ['NDG 5821', 'garage-marikina'],
-    ['CAK 9043', 'garage-sta-rosa'],
-    ['WOB 2947', 'garage-pulilan'],
-    ['PXW 382', 'garage-marikina'],
-    ['TGD 908', 'garage-sta-rosa'],
-    ['NRE 471', 'garage-pulilan'],
-  ];
-  assert.equal(prisma.upserts.length, expected.length);
-  for (const [index, [plateNumber, garageId]] of expected.entries()) {
-    assert.equal(prisma.upserts[index].where.plateNumber, plateNumber);
-    assert.deepEqual(prisma.upserts[index].update, {});
-    assert.equal(prisma.upserts[index].create.garageId, garageId);
-    assert.ok(prisma.upserts[index].create.id);
+  assert.equal(prisma.upserts.length, 36);
+  assert.equal(new Set(prisma.upserts.map((row) => row.create.id)).size, 36);
+  for (const [garageId, count] of [
+    ['garage-marikina', 16],
+    ['garage-sta-rosa', 12],
+    ['garage-pulilan', 8],
+  ]) {
+    assert.equal(
+      prisma.upserts.filter((row) => row.create.garageId === garageId).length,
+      count,
+    );
   }
-  assert.equal(prisma.auditRows.length, 18);
-  for (const plate of expected.map(([plateNumber]) => plateNumber)) {
-    const history = prisma.auditRows.filter((row) =>
-      prisma.upserts.some(
-        (upsert) =>
-          upsert.where.plateNumber === plate &&
-          upsert.create.id === row.vehicleId,
-      ),
+  assert.deepEqual(
+    prisma.upserts
+      .filter((row) => row.create.status === 'UNDER_MAINTENANCE')
+      .map((row) => row.create.plateNumber)
+      .sort(),
+    ['DCR 5096', 'NOV 1652'],
+  );
+  assert.equal(prisma.auditRows.length, 108);
+  for (const { create } of prisma.upserts) {
+    assert.ok(create.capacity > 0);
+    const history = prisma.auditRows.filter(
+      (row) => row.vehicleId === create.id,
     );
     assert.equal(history.length, 3);
+    assert.equal(Number(history[2].newValue), create.odometer);
+    assert.equal(history[1].previousValue, history[0].newValue);
     assert.ok(Number(history[0].newValue) < Number(history[1].newValue));
     assert.ok(Number(history[1].newValue) < Number(history[2].newValue));
   }

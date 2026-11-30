@@ -257,24 +257,6 @@ export async function seedRelationalDemoData(
     );
   }
 
-  const vehicleAuditRows = vehicles.flatMap((vehicle) =>
-    [60, 30, 0].map((days, index) => ({
-      id: seedId(`odometer:${vehicle.plateNumber}:${index}`),
-      vehicleId: vehicle.id,
-      userId: operations.authUserId,
-      email: operations.email.toLowerCase(),
-      action: 'ODOMETER_UPDATED',
-      fieldName: 'odometer',
-      previousValue: String(vehicle.odometer - (3 - index) * 3000),
-      newValue: String(vehicle.odometer - (2 - index) * 3000),
-      createdAt: daysAgo(days),
-    })),
-  );
-  await prisma.vehicleAuditLog.createMany({
-    data: vehicleAuditRows,
-    skipDuplicates: true,
-  });
-
   const templates = await prisma.checklistTemplate.findMany({
     where: {
       type: {
@@ -735,15 +717,14 @@ export async function seedRelationalDemoData(
       generatedAt: daysAgo(0),
     },
   ];
-  await Promise.all(
-    reportRows.map(({ id, ...data }) =>
-      prisma.scheduledFleetReport.upsert({
-        where: { id },
-        create: { id, ...data },
-        update: data,
-      }),
-    ),
-  );
+  // The report job may already own the same report type and period.
+  await prisma.scheduledFleetReport.createMany({
+    data: reportRows,
+    skipDuplicates: true,
+  });
+  for (const { id, ...data } of reportRows) {
+    await prisma.scheduledFleetReport.updateMany({ where: { id }, data });
+  }
 
   const notifications = [
     ...(hasSyntheticFuelAnomaly
