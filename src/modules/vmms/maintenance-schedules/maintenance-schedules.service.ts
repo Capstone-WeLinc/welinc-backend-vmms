@@ -2238,7 +2238,12 @@ export class MaintenanceSchedulesService {
           progress.partDetails && typeof progress.partDetails === 'object',
         );
       const partsCost = hasItemizedPartDetails
-        ? this.calculateItemizedPartsCost(nextPartDetails)
+        ? this.calculateItemizedPartsCost(
+            nextPartDetails,
+            true,
+            progress.executionItems ??
+              (progress.execution as { items?: unknown[] } | undefined)?.items,
+          )
         : (this.normalizeCostValue(schedule.partsCost) ?? 0);
       const labor = this.normalizeCostValue(nextLaborCost);
       if (labor == null)
@@ -2377,32 +2382,52 @@ export class MaintenanceSchedulesService {
     }
   }
 
-  private calculateItemizedPartsCost(partDetails: unknown): number {
+  private calculateItemizedPartsCost(
+    partDetails: unknown,
+    requireCompleteLines = true,
+    executionItems?: unknown,
+  ): number {
     if (
       !partDetails ||
       typeof partDetails !== 'object' ||
       Array.isArray(partDetails)
     )
       return 0;
-    return Number(
-      Object.values(
-        partDetails as Record<
-          string,
-          { partsUsed?: unknown; materialCost?: unknown }
-        >,
-      )
-        .reduce((sum, part) => {
-          if (typeof part.partsUsed !== 'string' || !part.partsUsed.trim())
-            return sum;
-          const amount = this.normalizeCostValue(part.materialCost);
-          if (amount == null || amount < 0)
-            throw new BadRequestException(
-              'Every recorded part needs a valid non-negative material cost.',
-            );
-          return sum + amount;
-        }, 0)
-        .toFixed(2),
-    );
+    const changedItemIds = Array.isArray(executionItems)
+      ? new Set(
+          executionItems.flatMap((item) =>
+            isRecord(item) && item.status === 'changed' && typeof item.id === 'string'
+              ? [item.id]
+              : [],
+          ),
+        )
+      : null;
+    const total = Object.entries(
+      partDetails as Record<
+        string,
+        { partsUsed?: unknown; quantity?: unknown; materialCost?: unknown }
+      >,
+    ).reduce((sum, [itemId, part]) => {
+      if (changedItemIds && !changedItemIds.has(itemId)) return sum;
+      if (typeof part.partsUsed !== 'string' || !part.partsUsed.trim())
+        return sum;
+      const quantity = Number(part.quantity);
+      const unitPrice = this.normalizeCostValue(part.materialCost);
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        if (!requireCompleteLines) return sum;
+        throw new BadRequestException(
+          'Every recorded part needs a quantity greater than zero.',
+        );
+      }
+      if (unitPrice == null || unitPrice < 0) {
+        if (!requireCompleteLines) return sum;
+        throw new BadRequestException(
+          'Every recorded part needs a valid non-negative unit price.',
+        );
+      }
+      return sum + Math.round((quantity * unitPrice + Number.EPSILON) * 100) / 100;
+    }, 0);
+    return Math.round((total + Number.EPSILON) * 100) / 100;
   }
 
   async updateProgress(id: string, progress: unknown, actor: ScheduleActor) {
@@ -2580,12 +2605,11 @@ export class MaintenanceSchedulesService {
             >,
           )
         : [];
-    const partsCost = partDetails.reduce((sum, part) => {
-      if (typeof part.partsUsed !== 'string' || !part.partsUsed.trim())
-        return sum;
-      const amount = this.normalizeCostValue(part.materialCost);
-      return amount != null && amount >= 0 ? sum + amount : sum;
-    }, 0);
+    const partsCost = this.calculateItemizedPartsCost(
+      progressRecord.partDetails,
+      action === 'SUBMIT',
+      progressRecord.executionItems,
+    );
     const normalizedCosts = {
       partsCost:
         action === 'SUBMIT' || partDetails.length

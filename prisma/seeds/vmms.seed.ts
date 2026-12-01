@@ -362,7 +362,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 15000,
       bufferDistanceKm: 1000,
       maintenanceClass: 'PREVENTIVE',
-      partsCost: 2400,
+      partsCost: 9600,
       laborCost: 900,
       parts: [
         {
@@ -409,7 +409,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.TIME,
       intervalType: MaintenanceIntervalType.QUARTERLY,
       maintenanceClass: 'PREVENTIVE',
-      partsCost: 100,
+      partsCost: 400,
       laborCost: 350,
       parts: [
         {
@@ -433,7 +433,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 20000,
       bufferDistanceKm: 1000,
       maintenanceClass: 'PREVENTIVE',
-      partsCost: 3200,
+      partsCost: 12800,
       laborCost: 1200,
       parts: [
         {
@@ -456,7 +456,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.TIME,
       intervalType: MaintenanceIntervalType.SEMI_ANNUALLY,
       maintenanceClass: 'PREVENTIVE',
-      partsCost: 900,
+      partsCost: 1800,
       laborCost: 650,
       parts: [
         {
@@ -784,10 +784,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       fixture.status === MaintenanceStatus.DONE ||
       progressState === 'SUBMITTED';
     const parts = fixture.parts ?? [];
-    const itemizedPartsCost = parts.reduce(
-      (total, part) => total + part.materialCost,
-      0,
-    );
+    const itemizedPartsCost = Math.round(
+      parts.reduce((total, part) => total + part.quantity * part.materialCost, 0) * 100,
+    ) / 100;
     const invalidPart = parts.find(
       (part) =>
         !checklistItems.includes(part.checklistItem) ||
@@ -819,7 +818,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       return {
         id: `${fixture.identity}:execution-${itemIndex + 1}`,
         label: item,
-        status: part ? 'changed' : 'checked',
+        status: part ? 'changed' : checklistComplete ? 'checked' : 'pending',
         note: part
           ? `Replaced ${part.partsUsed} during synthetic service.`
           : `Synthetic ${fixture.title.toLowerCase()} check recorded.`,
@@ -846,11 +845,18 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     }
     const workOrderProgress = hasWorkProgress
       ? {
+          chiefMechanic: chiefMechanic.name,
           checklist: checklistItems.map((item, itemIndex) => {
-            const completed = checklistComplete || itemIndex < 2;
+            const completed = checklistComplete;
             return {
+              id: `${fixture.identity}:execution-${itemIndex + 1}`,
               item,
+              label: item,
               completed,
+              status: completed ? 'pass' : 'pending',
+              note: completed
+                ? `Synthetic ${fixture.title.toLowerCase()} check recorded.`
+                : '',
               ...(completed
                 ? {
                     notes: `Synthetic ${fixture.title.toLowerCase()} check recorded.`,
@@ -859,7 +865,19 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
                 : {}),
             };
           }),
-          ...(parts.length > 0 ? { executionItems, partDetails } : {}),
+          executionItems,
+          inspectionItems: executionItems.map((item) => {
+            const completed = checklistComplete;
+            return {
+              id: item.id,
+              label: item.label,
+              status: completed ? 'pass' : 'pending',
+              note: completed
+                ? `Synthetic ${fixture.title.toLowerCase()} inspection recorded.`
+                : '',
+            };
+          }),
+          ...(parts.length > 0 ? { partDetails } : {}),
           ...(fixture.overdueFromStatus
             ? { overdueFromStatus: fixture.overdueFromStatus }
             : {}),
@@ -994,12 +1012,16 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     });
   }
 
-  async function newWorkOrderNumber(createdAt: Date) {
+  const sequenceOnlyWorkOrderNumber = (workOrderNumber: string) => {
+    const suffix = workOrderNumber?.match(/(\d+)$/)?.[1];
+    return suffix ? `WO-${suffix.padStart(6, '0')}` : workOrderNumber;
+  };
+
+  async function newWorkOrderNumber() {
     const [row] = await prisma.$queryRaw<Array<{ suffix: string }>>`
       SELECT nextval('maintenance_schedule_work_order_number_seq')::text AS suffix
     `;
-    const day = createdAt.toISOString().slice(0, 10).replaceAll('-', '');
-    return `WO-${day}-${row.suffix.padStart(6, '0')}`;
+    return `WO-${row.suffix.padStart(6, '0')}`;
   }
 
   const createNextSeedMaintenanceSchedule = async (completedSchedule: any) => {
@@ -1076,7 +1098,13 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const recurrenceId = seedId(`recurrence:${completedSchedule.id}`);
     const existingSuccessor = await prisma.maintenanceSchedule.findUnique({
       where: { previousScheduleId: completedSchedule.id },
-      select: { id: true, vehicleId: true, title: true, status: true },
+      select: {
+        id: true,
+        vehicleId: true,
+        title: true,
+        status: true,
+        workOrderNumber: true,
+      },
     });
     if (existingSuccessor && existingSuccessor.id !== recurrenceId) {
       console.log(
@@ -1135,15 +1163,16 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       completedAt: null,
       createdAt: referenceDate,
     };
+    const nextWorkOrderNumber = existingSuccessor?.workOrderNumber
+      ? sequenceOnlyWorkOrderNumber(existingSuccessor.workOrderNumber)
+      : await newWorkOrderNumber();
     const nextSchedule = await prisma.maintenanceSchedule.upsert({
       where: { id: recurrenceId },
-      update: nextScheduleData,
+      update: { ...nextScheduleData, workOrderNumber: nextWorkOrderNumber },
       create: {
         id: recurrenceId,
         ...nextScheduleData,
-        ...(existingSuccessor
-          ? {}
-          : { workOrderNumber: await newWorkOrderNumber(referenceDate) }),
+        workOrderNumber: nextWorkOrderNumber,
       },
     });
     if (nextSchedule.status === MaintenanceStatus.PENDING) {
@@ -1187,7 +1216,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       scheduleData.targetDueDate ?? sampleTargetDueDate(scheduleData);
     const existingSchedule = await prisma.maintenanceSchedule.findUnique({
       where: { id: scheduleId },
-      select: { logNumber: true },
+      select: { logNumber: true, workOrderNumber: true },
     });
     const [generatedLog] =
       isMaintenanceLog && !existingSchedule?.logNumber
@@ -1241,6 +1270,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     ) as any;
     const updateData = {
       ...persistedSchedule,
+      workOrderNumber: existingSchedule?.workOrderNumber
+        ? sequenceOnlyWorkOrderNumber(existingSchedule.workOrderNumber)
+        : null,
       approvalStatus: isMaintenanceLog
         ? MaintenanceApprovalStatus.VERIFIED
         : MaintenanceApprovalStatus.UNVERIFIED,
@@ -1260,15 +1292,14 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       totalCost: schedule.totalCost ?? null,
       deletedAt: null,
     };
+    const seedWorkOrderNumber = updateData.workOrderNumber ?? await newWorkOrderNumber();
     const createdSchedule = await prisma.maintenanceSchedule.upsert({
       where: { id: scheduleId },
-      update: updateData,
+      update: { ...updateData, workOrderNumber: seedWorkOrderNumber },
       create: {
         ...createData,
         id: scheduleId,
-        ...(existingSchedule
-          ? {}
-          : { workOrderNumber: await newWorkOrderNumber(schedule.createdAt) }),
+        workOrderNumber: seedWorkOrderNumber,
       },
     });
     createdMaintenanceSchedulesCount += 1;
