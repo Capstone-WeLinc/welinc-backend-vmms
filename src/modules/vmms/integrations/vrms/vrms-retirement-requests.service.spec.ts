@@ -67,6 +67,7 @@ describe('VrmsRetirementRequestsService', () => {
             repairTicketId,
             repairTicketNumber: 'VR-100',
             reason: 'Beyond economical repair',
+            estimatedRepairCost: null,
             occurredAt: new Date(retirementRequest.occurredAt),
           }),
         create: jest.fn(),
@@ -100,6 +101,7 @@ describe('VrmsRetirementRequestsService', () => {
         repairTicketId,
         repairTicketNumber: 'VR-100',
         reason: 'Beyond economical repair',
+        estimatedRepairCost: null,
         occurredAt: new Date(retirementRequest.occurredAt),
       },
     });

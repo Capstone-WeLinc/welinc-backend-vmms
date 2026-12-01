@@ -1,9 +1,12 @@
 import {
   IsDateString,
   IsNotEmpty,
+  IsNumber,
+  IsOptional,
   IsString,
   IsUUID,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
@@ -29,6 +32,11 @@ export class VrmsRetirementRequestDto {
   @MinLength(5)
   @MaxLength(500)
   reason!: string;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  estimatedRepairCost?: number;
 
   @IsDateString()
   occurredAt!: string;
