@@ -66,7 +66,7 @@ export class VmmsConfigController {
   @Roles(UserRole.OPERATIONS)
   @Post('outsourced-providers')
   createOutsourcedProvider(@Body() body: CreateOutsourcedProviderDto) {
-    return this.configService.createOutsourcedProvider(body.name);
+    return this.configService.createOutsourcedProvider(body);
   }
 
   @Roles(UserRole.OPERATIONS)

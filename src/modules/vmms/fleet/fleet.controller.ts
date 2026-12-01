@@ -107,7 +107,13 @@ export class FleetController {
     const providers = await this.prisma.outsourcedProvider.findMany({
       where: { isActive: true },
       orderBy: { name: 'asc' },
-      select: { id: true, name: true },
+      select: {
+        id: true,
+        name: true,
+        contactPerson: true,
+        phone: true,
+        address: true,
+      },
     });
     return { providers };
   }

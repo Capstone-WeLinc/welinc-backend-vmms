@@ -6,6 +6,10 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../shared/prisma.service';
 import { SystemType } from '@prisma/client';
+import {
+  CreateOutsourcedProviderDto,
+  UpdateOutsourcedProviderDto,
+} from './dto/outsourced-provider.dto';
 
 @Injectable()
 export class VmmsConfigService {
@@ -47,7 +51,14 @@ export class VmmsConfigService {
   async listOutsourcedProviders() {
     const providers = await this.prisma.outsourcedProvider.findMany({
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
-      select: { id: true, name: true, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        contactPerson: true,
+        phone: true,
+        address: true,
+        isActive: true,
+      },
     });
     const usageRows = await this.prisma.maintenanceSchedule.groupBy({
       by: ['outsourcedProvider'],
@@ -68,8 +79,8 @@ export class VmmsConfigService {
     }));
   }
 
-  async createOutsourcedProvider(rawName: string) {
-    const name = typeof rawName === 'string' ? rawName.trim() : '';
+  async createOutsourcedProvider(input: CreateOutsourcedProviderDto) {
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (!name || name.length > 150) {
       throw new BadRequestException(
         'Provider name must contain 1 to 150 characters.',
@@ -81,12 +92,19 @@ export class VmmsConfigService {
     });
     if (duplicate)
       throw new ConflictException('This provider is already registered.');
-    return this.prisma.outsourcedProvider.create({ data: { name } });
+    return this.prisma.outsourcedProvider.create({
+      data: {
+        name,
+        contactPerson: this.normalizeOptionalText(input.contactPerson),
+        phone: this.normalizeOptionalText(input.phone),
+        address: this.normalizeOptionalText(input.address),
+      },
+    });
   }
 
   async updateOutsourcedProvider(
     id: string,
-    input: { name?: string; isActive?: boolean },
+    input: UpdateOutsourcedProviderDto,
   ) {
     const current = await this.prisma.outsourcedProvider.findUnique({
       where: { id },
@@ -127,9 +145,25 @@ export class VmmsConfigService {
       where: { id },
       data: {
         ...(name ? { name } : {}),
+        ...(input.contactPerson !== undefined
+          ? { contactPerson: this.normalizeOptionalText(input.contactPerson) }
+          : {}),
+        ...(input.phone !== undefined
+          ? { phone: this.normalizeOptionalText(input.phone) }
+          : {}),
+        ...(input.address !== undefined
+          ? { address: this.normalizeOptionalText(input.address) }
+          : {}),
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       },
-      select: { id: true, name: true, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        contactPerson: true,
+        phone: true,
+        address: true,
+        isActive: true,
+      },
     });
   }
 
@@ -159,6 +193,11 @@ export class VmmsConfigService {
         outsourcedProvider: { equals: name, mode: 'insensitive' },
       },
     });
+  }
+
+  private normalizeOptionalText(value: string | null | undefined) {
+    const normalized = value?.trim();
+    return normalized || null;
   }
 
   async listMechanics() {

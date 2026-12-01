@@ -362,7 +362,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 15000,
       bufferDistanceKm: 1000,
       maintenanceClass: 'PREVENTIVE',
-      partsCost: 2400,
+      partsCost: 9600,
       laborCost: 900,
       parts: [
         {
@@ -409,7 +409,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.TIME,
       intervalType: MaintenanceIntervalType.QUARTERLY,
       maintenanceClass: 'PREVENTIVE',
-      partsCost: 100,
+      partsCost: 400,
       laborCost: 350,
       parts: [
         {
@@ -433,7 +433,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 20000,
       bufferDistanceKm: 1000,
       maintenanceClass: 'PREVENTIVE',
-      partsCost: 3200,
+      partsCost: 12800,
       laborCost: 1200,
       parts: [
         {
@@ -456,7 +456,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.TIME,
       intervalType: MaintenanceIntervalType.SEMI_ANNUALLY,
       maintenanceClass: 'PREVENTIVE',
-      partsCost: 900,
+      partsCost: 1800,
       laborCost: 650,
       parts: [
         {
@@ -784,10 +784,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       fixture.status === MaintenanceStatus.DONE ||
       progressState === 'SUBMITTED';
     const parts = fixture.parts ?? [];
-    const itemizedPartsCost = parts.reduce(
-      (total, part) => total + part.materialCost,
-      0,
-    );
+    const itemizedPartsCost = Math.round(
+      parts.reduce((total, part) => total + part.quantity * part.materialCost, 0) * 100,
+    ) / 100;
     const invalidPart = parts.find(
       (part) =>
         !checklistItems.includes(part.checklistItem) ||
@@ -819,7 +818,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       return {
         id: `${fixture.identity}:execution-${itemIndex + 1}`,
         label: item,
-        status: part ? 'changed' : 'checked',
+        status: part ? 'changed' : checklistComplete ? 'checked' : 'pending',
         note: part
           ? `Replaced ${part.partsUsed} during synthetic service.`
           : `Synthetic ${fixture.title.toLowerCase()} check recorded.`,
@@ -846,11 +845,18 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     }
     const workOrderProgress = hasWorkProgress
       ? {
+          chiefMechanic: chiefMechanic.name,
           checklist: checklistItems.map((item, itemIndex) => {
-            const completed = checklistComplete || itemIndex < 2;
+            const completed = checklistComplete;
             return {
+              id: `${fixture.identity}:execution-${itemIndex + 1}`,
               item,
+              label: item,
               completed,
+              status: completed ? 'pass' : 'pending',
+              note: completed
+                ? `Synthetic ${fixture.title.toLowerCase()} check recorded.`
+                : '',
               ...(completed
                 ? {
                     notes: `Synthetic ${fixture.title.toLowerCase()} check recorded.`,
@@ -859,7 +865,19 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
                 : {}),
             };
           }),
-          ...(parts.length > 0 ? { executionItems, partDetails } : {}),
+          executionItems,
+          inspectionItems: executionItems.map((item) => {
+            const completed = checklistComplete;
+            return {
+              id: item.id,
+              label: item.label,
+              status: completed ? 'pass' : 'pending',
+              note: completed
+                ? `Synthetic ${fixture.title.toLowerCase()} inspection recorded.`
+                : '',
+            };
+          }),
+          ...(parts.length > 0 ? { partDetails } : {}),
           ...(fixture.overdueFromStatus
             ? { overdueFromStatus: fixture.overdueFromStatus }
             : {}),
