@@ -326,18 +326,24 @@ describe('submission through MaintenanceSchedulesService', () => {
   });
 
   it('persists Done only after every assigned item is complete', async () => {
+    const executionItems = [{ ...checked[0], status: 'changed' }, checked[1]];
     const result = await service.updateProgress(
       schedule.id,
       {
         action: 'SUBMIT',
-        executionItems: checked,
+        executionItems,
         maintenanceClass: 'PREVENTIVE',
         maintenanceRemarks: 'Completed oil and brake checks.',
         serviceOdometerReading: 12345,
         laborCost: 300,
         totalCost: 1,
         partDetails: {
-          oil: { partsUsed: 'Oil filter', quantity: 2, materialCost: 125 },
+          oil: {
+            partsUsed: 'Oil filter',
+            quantity: 2,
+            materialCost: 125,
+            attachments: [{ name: 'oil-filter.jpg' }],
+          },
         },
       },
       actor,
@@ -361,9 +367,9 @@ describe('submission through MaintenanceSchedulesService', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           odometerReading: 12345,
-          partsCost: 125,
+          partsCost: 250,
           laborCost: 300,
-          totalCost: 425,
+          totalCost: 550,
         }),
       }),
     );

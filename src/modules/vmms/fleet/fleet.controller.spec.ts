@@ -15,8 +15,20 @@ describe('FleetController outsourced provider read', () => {
 
   it('returns only active providers in name order without cacheable responses', async () => {
     const providers = [
-      { id: 'provider-1', name: 'Northside Service' },
-      { id: 'provider-2', name: 'Westside Service' },
+      {
+        id: 'provider-1',
+        name: 'Northside Service',
+        contactPerson: 'Alex North',
+        phone: '555-0101',
+        address: 'Northside',
+      },
+      {
+        id: 'provider-2',
+        name: 'Westside Service',
+        contactPerson: 'Sam West',
+        phone: '555-0102',
+        address: 'Westside',
+      },
     ];
     prisma.outsourcedProvider.findMany.mockResolvedValue(providers);
 
@@ -27,7 +39,13 @@ describe('FleetController outsourced provider read', () => {
     expect(prisma.outsourcedProvider.findMany).toHaveBeenCalledWith({
       where: { isActive: true },
       orderBy: { name: 'asc' },
-      select: { id: true, name: true },
+      select: {
+        id: true,
+        name: true,
+        contactPerson: true,
+        phone: true,
+        address: true,
+      },
     });
     expect(response.setHeader).toHaveBeenCalledWith(
       'Cache-Control',
