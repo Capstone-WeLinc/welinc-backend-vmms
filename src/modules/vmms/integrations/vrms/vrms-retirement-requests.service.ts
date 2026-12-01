@@ -68,6 +68,7 @@ export class VrmsRetirementRequestsService {
     const repairTicketId = event.repairTicketId.toLowerCase();
     const repairTicketNumber = event.repairTicketNumber.trim();
     const reason = event.reason.trim();
+    const estimatedRepairCost = event.estimatedRepairCost ?? null;
     const occurredAt = new Date(event.occurredAt);
     if (!/(Z|\+00:00)$/i.test(event.occurredAt)) {
       throw new BadRequestException('occurredAt must be a UTC timestamp.');
@@ -98,6 +99,9 @@ export class VrmsRetirementRequestsService {
           previous.repairTicketId === repairTicketId &&
           previous.repairTicketNumber === repairTicketNumber &&
           previous.reason === reason &&
+          (previous.estimatedRepairCost == null
+            ? null
+            : Number(previous.estimatedRepairCost)) === estimatedRepairCost &&
           previous.occurredAt.getTime() === occurredAt.getTime()
         ) {
           return { accepted: true, duplicate: true };
@@ -169,6 +173,7 @@ export class VrmsRetirementRequestsService {
           repairTicketId,
           repairTicketNumber,
           reason,
+          estimatedRepairCost,
           occurredAt,
         },
       });
@@ -232,6 +237,10 @@ export class VrmsRetirementRequestsService {
       repairTicketId: row.repairTicketId,
       repairTicketNumber: row.repairTicketNumber,
       reason: row.reason,
+      estimatedRepairCost:
+        row.estimatedRepairCost === null
+          ? null
+          : Number(row.estimatedRepairCost),
       occurredAt: row.occurredAt.toISOString(),
     }));
     return {

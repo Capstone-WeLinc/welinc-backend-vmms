@@ -360,6 +360,7 @@ model VrmsRetirementRequest {
   repairTicketId     String                        @unique @map("repair_ticket_id") @db.Uuid
   repairTicketNumber String                        @map("repair_ticket_number") @db.VarChar(32)
   reason             String                        @db.Text
+  estimatedRepairCost Decimal?                     @map("estimated_repair_cost") @db.Decimal(14, 2)
   occurredAt         DateTime                      @map("occurred_at") @db.Timestamptz(6)
   status             VrmsRetirementRequestStatus   @default(PENDING)
   decisionReason     String?                       @map("decision_reason") @db.Text
