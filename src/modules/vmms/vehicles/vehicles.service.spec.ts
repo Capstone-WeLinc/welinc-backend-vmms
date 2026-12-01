@@ -13,6 +13,7 @@ describe('VehiclesService garage branch assignment', () => {
     garage: { findFirst: jest.fn(), findMany: jest.fn() },
     maintenanceSchedule: { findMany: jest.fn(), updateMany: jest.fn() },
     vrmsRepairIntegrationState: { findFirst: jest.fn() },
+    vrmsVehicleRegisterRequest: { updateMany: jest.fn() },
     vehicleAuditLog: { createMany: jest.fn(), findMany: jest.fn() },
     vehicle: {
       findMany: jest.fn(),
@@ -48,13 +49,19 @@ describe('VehiclesService garage branch assignment', () => {
     prisma.$queryRaw.mockResolvedValue(undefined);
     prisma.maintenanceSchedule.findMany.mockResolvedValue([]);
     prisma.vrmsRepairIntegrationState.findFirst.mockResolvedValue(null);
+    prisma.vrmsVehicleRegisterRequest.updateMany.mockResolvedValue({
+      count: 0,
+    });
     availability.recordStatusChange.mockResolvedValue(undefined);
     fleetChanges.recordChange.mockResolvedValue(undefined);
   });
 
   it('requires an active registered branch when creating a vehicle', async () => {
     prisma.garage.findFirst.mockResolvedValue({ id: 'garage-1' });
-    prisma.vehicle.create.mockResolvedValue({ id: 'vehicle-1' });
+    prisma.vehicle.create.mockResolvedValue({
+      id: 'vehicle-1',
+      plateNumber: 'ABC 1234',
+    });
 
     await service.create(createDto());
 
@@ -624,7 +631,10 @@ describe('VehiclesService garage branch assignment', () => {
       { id: 'pulilan', name: 'Pulilan' },
     ]);
     prisma.vehicle.findMany.mockResolvedValue([{ plateNumber: 'EXISTING' }]);
-    prisma.vehicle.create.mockResolvedValue({ id: 'created' });
+    prisma.vehicle.create.mockImplementation(({ data }) => ({
+      id: 'created',
+      ...data,
+    }));
 
     const preview = await service.previewExcel(buffer);
     expect(preview.imported).toBe(0);

@@ -351,6 +351,11 @@ export class VehiclesService {
           },
           include: { garage: { select: { id: true, name: true } } },
         });
+        await this.markVehicleRegisterRequestsReady(
+          tx,
+          created.id,
+          created.plateNumber,
+        );
         await this.fleetChanges.recordChange(tx, {
           entityType: 'VEHICLE',
           entityId: created.id,
@@ -376,8 +381,9 @@ export class VehiclesService {
       rows = [];
       firstSheet.eachRow((row) => {
         rows.push(
-          Array.from({ length: firstSheet.columnCount }, (_, index) =>
-            row.getCell(index + 1).value,
+          Array.from(
+            { length: firstSheet.columnCount },
+            (_, index) => row.getCell(index + 1).value,
           ),
         );
       });
@@ -446,8 +452,9 @@ export class VehiclesService {
       rows = [];
       firstSheet.eachRow((row) => {
         rows.push(
-          Array.from({ length: firstSheet.columnCount }, (_, index) =>
-            row.getCell(index + 1).value,
+          Array.from(
+            { length: firstSheet.columnCount },
+            (_, index) => row.getCell(index + 1).value,
           ),
         );
       });
@@ -804,6 +811,11 @@ export class VehiclesService {
             entityId: created.id,
             changeType: 'VEHICLE_IMPORTED',
           });
+          await this.markVehicleRegisterRequestsReady(
+            tx,
+            created.id,
+            created.plateNumber,
+          );
         });
       } catch (createError) {
         if (
@@ -884,6 +896,11 @@ export class VehiclesService {
           },
           include: { garage: { select: { id: true, name: true } } },
         });
+        await this.markVehicleRegisterRequestsReady(
+          tx,
+          updated.id,
+          updated.plateNumber,
+        );
         if (previous.status !== updated.status) {
           await this.availability.recordStatusChange(tx, updated);
         }
@@ -1089,7 +1106,8 @@ export class VehiclesService {
     const seenVehicleIds = new Set<string>();
     const duplicateVehicleIds = new Set<string>();
     for (const item of items) {
-      if (seenVehicleIds.has(item.vehicleId)) duplicateVehicleIds.add(item.vehicleId);
+      if (seenVehicleIds.has(item.vehicleId))
+        duplicateVehicleIds.add(item.vehicleId);
       seenVehicleIds.add(item.vehicleId);
     }
 
@@ -1135,7 +1153,12 @@ export class VehiclesService {
 
       try {
         const outcome = await this.prisma.$transaction((tx) =>
-          this.updateOdometerInTransaction(tx, item.vehicleId, item.odometer, actor),
+          this.updateOdometerInTransaction(
+            tx,
+            item.vehicleId,
+            item.odometer,
+            actor,
+          ),
         );
         const status = outcome.changed ? 'UPDATED' : 'UNCHANGED';
         results.push({
@@ -1386,6 +1409,18 @@ export class VehiclesService {
         `Cannot deactivate this truck while VRMS repair ticket ${openRepair.repairTicketNumber ?? openRepair.repairTicketId} is open.`,
       );
     }
+  }
+
+  private markVehicleRegisterRequestsReady(
+    tx: Prisma.TransactionClient,
+    vehicleId: string,
+    plateNumber: string,
+  ) {
+    const normalizedPlate = plateNumber.toUpperCase().replace(/\s+/g, '');
+    return tx.vrmsVehicleRegisterRequest.updateMany({
+      where: { normalizedPlate, status: 'WAITING' },
+      data: { status: 'READY', vehicleId },
+    });
   }
 
   private async assertActiveGarage(garageId?: string): Promise<void> {

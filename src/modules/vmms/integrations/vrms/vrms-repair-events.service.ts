@@ -221,7 +221,15 @@ export class VrmsRepairEventsService {
               );
             }
           } else {
-            if (state.status !== VrmsRepairIntegrationStatus.OPEN) {
+            const reopening =
+              state.status !== VrmsRepairIntegrationStatus.OPEN &&
+              event.eventType === VrmsRepairEventType.STATUS_UPDATED &&
+              repairStatus !== 'CLOSED' &&
+              repairStatus !== 'CANCELLED';
+            if (
+              state.status !== VrmsRepairIntegrationStatus.OPEN &&
+              !reopening
+            ) {
               throw this.eventConflict('The VRMS repair is already closed.');
             }
             if (event.eventType === VrmsRepairEventType.OPENED) {
@@ -229,7 +237,7 @@ export class VrmsRepairEventsService {
                 'A repair ticket can only be opened once.',
               );
             }
-            if (event.eventVersion === state.lastEventVersion) {
+            if (event.eventVersion <= state.lastEventVersion) {
               throw this.eventConflict('Repair event versions must increase.');
             }
             if (occurredAt.getTime() < state.lastOccurredAt.getTime()) {

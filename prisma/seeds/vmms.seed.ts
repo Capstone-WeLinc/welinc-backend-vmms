@@ -14,6 +14,7 @@ import {
 } from '@prisma/client';
 import { seedId } from './seed-id';
 import { demoFleet } from './demo-fleet';
+import { suiteSeedPeople } from './users.seed';
 
 export async function seedVmms(prisma: Prisma.TransactionClient) {
   console.log('Ensuring checklist templates for VMMS...');
@@ -54,33 +55,40 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       `Cannot seed maintenance schedules: sample vehicle "${vehicleWithoutActiveGarage.plateNumber}" is not assigned to an active garage.`,
     );
   }
-  const seededMechanicNames = [
-    'Juan dela Cruz',
-    'Pedro Santos',
-    'Rommel Cruz',
-    'Isabel Reyes',
-    'Carl Santos',
-  ];
+  const seededMechanics = suiteSeedPeople().filter(
+    (person) =>
+      person.state === 'active' &&
+      person.roles.some(
+        (role) => role.system === 'VMMS' && role.role === 'MECHANIC',
+      ),
+  );
+  if (!seededMechanics.length) {
+    throw new Error(
+      'Cannot seed maintenance schedules: no active VMMS in-house mechanics are in the suite roster.',
+    );
+  }
+  const seededMechanicIds = seededMechanics.map((person) => person.id);
   const mechanicRows = await prisma.mechanic.findMany({
     where: {
-      name: { in: seededMechanicNames },
+      userId: { in: seededMechanicIds },
       isActive: true,
       isOutsourced: false,
+      role: 'MECHANIC',
     },
-    orderBy: { name: 'asc' },
   });
-  const mechanicsByName = new Map(
-    mechanicRows.map((mechanic) => [mechanic.name, mechanic]),
+  const mechanicsByUserId = new Map(
+    mechanicRows.map((mechanic) => [mechanic.userId, mechanic]),
   );
-  const missingMechanic = seededMechanicNames.find(
-    (name) => !mechanicsByName.has(name),
+  const missingMechanic = seededMechanics.find(
+    (person) => !mechanicsByUserId.has(person.id),
   );
-  if (missingMechanic)
+  if (missingMechanic) {
     throw new Error(
-      `Cannot seed maintenance schedules: in-house mechanic "${missingMechanic}" is missing.`,
+      `Cannot seed maintenance schedules: in-house mechanic "${missingMechanic.name}" is missing.`,
     );
-  const mechanics = seededMechanicNames.map((name) =>
-    mechanicsByName.get(name)!,
+  }
+  const mechanics = seededMechanicIds.map((userId) =>
+    mechanicsByUserId.get(userId)!,
   );
   const sampleTargetDueDate = (schedule: any) => {
     const baseDate = new Date(
