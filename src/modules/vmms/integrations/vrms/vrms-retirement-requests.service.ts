@@ -377,7 +377,7 @@ export class VrmsRetirementRequestsService {
     try {
       const now = new Date();
       const due = await this.prisma.vrmsRetirementDecisionOutbox.findMany({
-        where: { sentAt: null, nextAttemptAt: { lte: now } },
+        where: { sentAt: null, failedAt: null, nextAttemptAt: { lte: now } },
         orderBy: [{ nextAttemptAt: 'asc' }, { createdAt: 'asc' }],
         take: 100,
       });
@@ -391,6 +391,20 @@ export class VrmsRetirementRequestsService {
           });
         } catch (error) {
           const errorCode = this.errorCode(error);
+          const status =
+            error instanceof RetirementDecisionResponseError
+              ? error.status
+              : null;
+          if (status !== null && status >= 400 && status < 500) {
+            await this.prisma.vrmsRetirementDecisionOutbox.updateMany({
+              where: { eventId: event.eventId, sentAt: null, failedAt: null },
+              data: { failedAt: new Date(), lastErrorCode: errorCode },
+            });
+            this.logger.error(
+              `VRMS retirement decision ${event.eventId} failed permanently (${errorCode}); automatic retries stopped.`,
+            );
+            continue;
+          }
           const attempt = event.attempts + 1;
           const delay = Math.min(
             RETRY_BASE_SECONDS * 2 ** Math.min(attempt - 1, 10),
@@ -418,7 +432,12 @@ export class VrmsRetirementRequestsService {
 
   private async claim(eventId: string, now: Date): Promise<boolean> {
     const result = await this.prisma.vrmsRetirementDecisionOutbox.updateMany({
-      where: { eventId, sentAt: null, nextAttemptAt: { lte: now } },
+      where: {
+        eventId,
+        sentAt: null,
+        failedAt: null,
+        nextAttemptAt: { lte: now },
+      },
       data: {
         attempts: { increment: 1 },
         lastAttemptAt: now,
@@ -455,7 +474,7 @@ export class VrmsRetirementRequestsService {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         },
       );
-      if (response.status !== 200 && response.status !== 202) {
+      if (!response.ok) {
         throw new RetirementDecisionResponseError(response.status);
       }
     });

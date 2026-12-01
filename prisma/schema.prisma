@@ -52,6 +52,11 @@ enum VrmsRepairEventType {
   CANCELLED
 }
 
+enum VrmsVehicleRegisterRequestStatus {
+  WAITING
+  READY
+}
+
 enum VmmsRepairReferralStatus {
   QUEUED
   SENT
@@ -205,6 +210,7 @@ model Vehicle {
   vrmsRepairOdometerReviews    VrmsRepairOdometerReview[]
   repairReferrals              VmmsRepairReferral[]
   vrmsRetirementRequests       VrmsRetirementRequest[]
+  vrmsVehicleRegisterRequests  VrmsVehicleRegisterRequest[]
   vrmsRepeatRepairAlerts       VrmsRepeatRepairAlert[]
   bmsAvailabilityEvents        BmsVehicleAvailabilityEvent[]
   garage                       Garage?                       @relation(fields: [garageId], references: [id], onDelete: Restrict)
@@ -379,12 +385,33 @@ model VrmsRetirementDecisionOutbox {
   lastAttemptAt DateTime?              @map("last_attempt_at") @db.Timestamptz(6)
   attempts      Int                    @default(0)
   lastErrorCode String?                @map("last_error_code") @db.VarChar(80)
+  failedAt      DateTime?              @map("failed_at") @db.Timestamptz(6)
   sentAt        DateTime?              @map("sent_at") @db.Timestamptz(6)
   createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   request       VrmsRetirementRequest  @relation(fields: [requestId], references: [requestId], onDelete: Restrict)
 
   @@index([sentAt, nextAttemptAt])
   @@map("vrms_retirement_decision_outbox")
+}
+
+model VrmsVehicleRegisterRequest {
+  eventId         String                           @unique @map("event_id") @db.Uuid
+  requestId       String                           @id @map("request_id") @db.Uuid
+  plateNumber     String                           @map("plate_number") @db.VarChar(20)
+  normalizedPlate String                           @map("normalized_plate") @db.VarChar(20)
+  model           String                           @db.VarChar(100)
+  garageId        String?                          @map("garage_id") @db.Uuid
+  note            String?                          @db.Text
+  requestedByName String                           @map("requested_by_name") @db.VarChar(150)
+  occurredAt      DateTime                         @map("occurred_at") @db.Timestamptz(6)
+  status          VrmsVehicleRegisterRequestStatus @default(WAITING)
+  vehicleId       String?                          @map("vehicle_id") @db.Uuid
+  createdAt       DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  vehicle         Vehicle?                         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt, requestId])
+  @@index([normalizedPlate, status])
+  @@map("vrms_vehicle_register_requests")
 }
 
 model VrmsRepeatRepairAlert {

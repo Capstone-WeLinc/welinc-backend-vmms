@@ -11,6 +11,9 @@ import { VrmsRetirementRequestsController } from './vrms-retirement-requests.con
 import { VrmsRepeatRepairAlertsService } from './vrms-repeat-repair-alerts.service';
 import { VrmsRetirementRequestsService } from './vrms-retirement-requests.service';
 import { VrmsRepairEventsService } from './vrms-repair-events.service';
+import { VrmsVehicleRegisterRequestsController } from './vrms-vehicle-register-requests.controller';
+import { VrmsVehicleRegisterRequestsService } from './vrms-vehicle-register-requests.service';
+import { VrmsVehicleRegisterOperationsController } from './vrms-vehicle-register-operations.controller';
 
 @Module({
   imports: [SharedModule, MaintenanceSchedulesModule, BmsAvailabilityModule],
@@ -21,11 +24,14 @@ import { VrmsRepairEventsService } from './vrms-repair-events.service';
     VrmsRetirementOperationsController,
     VrmsRepeatRepairAlertsController,
     VrmsRepeatRepairAlertsQueryController,
+    VrmsVehicleRegisterRequestsController,
+    VrmsVehicleRegisterOperationsController,
   ],
   providers: [
     VrmsRepairEventsService,
     VrmsRetirementRequestsService,
     VrmsRepeatRepairAlertsService,
+    VrmsVehicleRegisterRequestsService,
   ],
 })
 export class VrmsRepairEventsModule {}
