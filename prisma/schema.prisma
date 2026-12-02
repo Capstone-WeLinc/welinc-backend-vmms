@@ -560,6 +560,8 @@ model FuelAnomaly {
   vehicleId        String                  @map("vehicle_id") @db.Uuid
   efficiency       Decimal                 @db.Decimal(10, 2)
   rollingAverage   Decimal                 @map("rolling_average") @db.Decimal(10, 2)
+  thresholdPercent Decimal?                @map("threshold_percent") @db.Decimal(5, 2)
+  baselineSamples  Int?                    @map("baseline_samples")
   status           String                  @default("OPEN") @db.VarChar(20)
   note             String?                 @db.Text
   notedAt          DateTime?               @map("noted_at") @db.Timestamptz(6)

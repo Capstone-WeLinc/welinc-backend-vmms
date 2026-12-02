@@ -563,6 +563,8 @@ export class FuelService {
                   vehicleId: vehicle.id,
                   efficiency,
                   rollingAverage: average,
+                  thresholdPercent: deviation,
+                  baselineSamples: rollingEfficiencies.length,
                 },
                 select: { id: true },
               });
@@ -1198,6 +1200,8 @@ export class FuelService {
         vehicleId: true,
         efficiency: true,
         rollingAverage: true,
+        thresholdPercent: true,
+        baselineSamples: true,
         status: true,
         note: true,
         acknowledgedAt: true,
@@ -1236,6 +1240,8 @@ export class FuelService {
       repairReferral: a.fillUp?.repairReferral ?? null,
       efficiency: money(a.efficiency),
       rollingAverage: money(a.rollingAverage),
+      thresholdPercent:
+        a.thresholdPercent == null ? null : money(a.thresholdPercent),
       severity:
         a.status === 'RESOLVED'
           ? 'RESOLVED'
