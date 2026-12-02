@@ -81,10 +81,13 @@ describe('Schedule checklist assignment', () => {
       );
       expect(db.checklistTemplate.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: template.id, deletedAt: null },
+          where:
+            method === 'create'
+              ? { id: template.id, deletedAt: null, isActive: true }
+              : { id: template.id },
           select: expect.objectContaining({
             items: {
-              where: { deletedAt: null },
+              where: method === 'create' ? { deletedAt: null } : {},
               select: { id: true },
               take: 1,
             },
@@ -100,6 +103,7 @@ describe('Schedule checklist assignment', () => {
         where: {
           type: { equals: input.title, mode: 'insensitive' },
           deletedAt: null,
+          isActive: true,
         },
       }),
     );
@@ -115,7 +119,7 @@ describe('Schedule checklist assignment', () => {
       checklistTemplateId: undefined,
     });
     expect(db.checklistTemplate.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: template.id, deletedAt: null } }),
+      expect.objectContaining({ where: { id: template.id } }),
     );
   });
   it('records an actor and previous/new due dates when Operations reschedules', async () => {

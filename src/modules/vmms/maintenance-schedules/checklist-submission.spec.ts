@@ -287,8 +287,13 @@ describe('submission through MaintenanceSchedulesService', () => {
       ),
     ).rejects.toThrow('Inspect brakes');
     expect(prisma.checklistItem.findMany).toHaveBeenCalledWith({
-      where: { checklistTemplateId: 'template-1', deletedAt: null },
-      select: { id: true, text: true },
+      where: { checklistTemplateId: 'template-1' },
+      select: {
+        id: true,
+        text: true,
+        requiresNote: true,
+        requiresPhoto: true,
+      },
       orderBy: { order: 'asc' },
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();

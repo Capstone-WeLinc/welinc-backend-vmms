@@ -42,17 +42,25 @@ describe('Next maintenance cycle after approval', () => {
         findFirst: jest
           .fn()
           .mockResolvedValue({ ...completed, status: 'DONE' }),
-        update: jest
-          .fn()
-          .mockImplementation(async ({ data }) => ({
-            ...completed,
-            ...data,
-            completedAt: new Date('2026-01-31T00:00:00Z'),
-          })),
+        update: jest.fn().mockImplementation(async ({ data }) => ({
+          ...completed,
+          ...data,
+          completedAt: new Date('2026-01-31T00:00:00Z'),
+        })),
         upsert: jest.fn().mockImplementation(async ({ create }) => ({
           id: 'next',
           ...create,
         })),
+      },
+      checklistItem: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'item',
+            text: 'Oil',
+            requiresNote: false,
+            requiresPhoto: false,
+          },
+        ]),
       },
       vehicle: {
         findFirst: jest
