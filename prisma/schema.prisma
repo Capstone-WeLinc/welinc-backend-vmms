@@ -667,6 +667,9 @@ model VehicleAuditLog {
 model ChecklistTemplate {
   id              String                      @id @default(uuid()) @db.Uuid
   type            String                      @db.VarChar(100) // Oil Change, Brake Inspection, etc.
+  version         Int                         @default(1)
+  isActive        Boolean                     @default(true) @map("is_active")
+  activeType      String?                     @unique @map("active_type") @db.VarChar(100)
   items           ChecklistItem[]
   schedules       MaintenanceSchedule[]
   vehicleDefaults VehicleMaintenanceDefault[]
@@ -674,7 +677,7 @@ model ChecklistTemplate {
   createdAt       DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  @@unique([type])
+  @@unique([type, version])
   @@index([deletedAt])
   @@map("checklist_templates")
 }
@@ -698,6 +701,10 @@ model ChecklistItem {
   id                  String    @id @default(uuid()) @db.Uuid
   checklistTemplateId String    @map("checklist_template_id") @db.Uuid
   text                String    @db.Text
+  instruction         String?   @db.Text
+  expectedResult      String?   @map("expected_result") @db.Text
+  requiresNote        Boolean   @default(false) @map("requires_note")
+  requiresPhoto       Boolean   @default(false) @map("requires_photo")
   order               Int       @default(0)
   deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(6)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
