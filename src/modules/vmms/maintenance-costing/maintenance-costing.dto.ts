@@ -43,6 +43,6 @@ export class AuditMaintenanceReportExportDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   to!: string;
 
-  @IsIn(['PDF', 'CSV', 'XLS'])
-  format!: 'PDF' | 'CSV' | 'XLS';
+  @IsIn(['PDF', 'CSV', 'XLS', 'XLSX'])
+  format!: 'PDF' | 'CSV' | 'XLS' | 'XLSX';
 }

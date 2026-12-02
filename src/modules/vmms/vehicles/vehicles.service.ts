@@ -196,7 +196,7 @@ export class VehiclesService {
     if (!vehicle) throw new NotFoundException('Vehicle not found.');
 
     const templates = await this.prisma.checklistTemplate.findMany({
-      where: { deletedAt: null },
+      where: { deletedAt: null, isActive: true },
       orderBy: { type: 'asc' },
       select: {
         id: true,
@@ -283,7 +283,7 @@ export class VehiclesService {
       );
       if (templateIds.length) {
         const activeTemplates = await tx.checklistTemplate.findMany({
-          where: { id: { in: templateIds }, deletedAt: null },
+          where: { id: { in: templateIds }, deletedAt: null, isActive: true },
           select: { id: true },
         });
         if (activeTemplates.length !== templateIds.length)

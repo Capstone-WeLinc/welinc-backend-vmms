@@ -24,6 +24,73 @@ const key = (value: unknown) =>
     ? value.trim().toUpperCase().replace(/\s+/g, '_')
     : '';
 
+type ChecklistItemReference = { id: string; text: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Re-key older progress rows by their checklist label before returning them. */
+export function normalizeChecklistProgressIds(
+  raw: unknown,
+  assignedItems?: ChecklistItemReference[],
+): Record<string, unknown> {
+  const progress = isRecord(raw) ? { ...raw } : {};
+  if (!assignedItems?.length) return progress;
+
+  const byId = new Map(assignedItems.map((item) => [item.id, item]));
+  const byText = new Map<string, ChecklistItemReference[]>();
+  for (const item of assignedItems) {
+    const normalizedText = item.text.trim().toLocaleLowerCase();
+    byText.set(normalizedText, [...(byText.get(normalizedText) ?? []), item]);
+  }
+  const resolve = (value: unknown, label: unknown) => {
+    if (typeof value === 'string' && byId.has(value)) return byId.get(value);
+    if (typeof label !== 'string') return undefined;
+    const matches = byText.get(label.trim().toLocaleLowerCase()) ?? [];
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const oldToCanonicalId = new Map<string, string>();
+  const normalizeRows = (value: unknown) =>
+    Array.isArray(value)
+      ? value.map((rawItem) => {
+          if (!isRecord(rawItem)) return rawItem;
+          const item = resolve(
+            rawItem.id,
+            rawItem.label ?? rawItem.text ?? rawItem.item,
+          );
+          if (!item) return rawItem;
+          if (typeof rawItem.id === 'string')
+            oldToCanonicalId.set(rawItem.id, item.id);
+          return { ...rawItem, id: item.id, label: item.text };
+        })
+      : value;
+
+  progress.executionItems = normalizeRows(progress.executionItems);
+  progress.inspectionItems = normalizeRows(progress.inspectionItems);
+
+  if (isRecord(progress.partDetails)) {
+    const partDetails: Record<string, unknown> = {};
+    for (const [oldId, value] of Object.entries(progress.partDetails)) {
+      const textMatches = byText.get(oldId.trim().toLocaleLowerCase()) ?? [];
+      const canonicalId =
+        oldToCanonicalId.get(oldId) ??
+        byId.get(oldId)?.id ??
+        (textMatches.length === 1 ? textMatches[0].id : oldId);
+      partDetails[canonicalId] =
+        isRecord(partDetails[canonicalId]) && isRecord(value)
+          ? {
+              ...(partDetails[canonicalId] as Record<string, unknown>),
+              ...value,
+            }
+          : value;
+    }
+    progress.partDetails = partDetails;
+  }
+
+  return progress;
+}
+
 export function approvalEnum(
   value: unknown,
   status: unknown,
@@ -40,16 +107,18 @@ export function approvalEnum(
 }
 
 // Compatibility labels only. The database stores the stage and decision in enum columns.
-export function progressForClient(schedule: {
-  status: unknown;
-  approvalStatus?: unknown;
-  workOrderProgress?: unknown;
-}): Record<string, unknown> {
-  const raw = schedule.workOrderProgress;
-  const progress =
-    raw && typeof raw === 'object' && !Array.isArray(raw)
-      ? ({ ...raw } as Record<string, unknown>)
-      : {};
+export function progressForClient(
+  schedule: {
+    status: unknown;
+    approvalStatus?: unknown;
+    workOrderProgress?: unknown;
+  },
+  assignedItems?: ChecklistItemReference[],
+): Record<string, unknown> {
+  const progress = normalizeChecklistProgressIds(
+    schedule.workOrderProgress,
+    assignedItems,
+  );
   const decision = approvalEnum(
     schedule.approvalStatus ??
       progress.approvalStatus ??

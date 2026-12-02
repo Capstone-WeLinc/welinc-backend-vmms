@@ -2,7 +2,10 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { MaintenanceSchedule, MaintenanceStatus } from '@prisma/client';
 import { ScheduleActor } from './schedule-access';
 import { getWorkOrderStartDateError } from './work-order-start-date';
-import { progressForClient } from './work-order-state';
+import {
+  normalizeChecklistProgressIds,
+  progressForClient,
+} from './work-order-state';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -14,14 +17,20 @@ function records(value: unknown): UnknownRecord[] {
   return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
-export type AssignedChecklistItem = { id: string; text: string };
+export type AssignedChecklistItem = {
+  id: string;
+  text: string;
+  requiresNote?: boolean;
+  requiresPhoto?: boolean;
+};
 
 function validateChecklistSubmission(
   items: unknown,
   assignedItems?: AssignedChecklistItem[],
+  partDetailsValue?: unknown,
 ) {
   const entries: unknown[] = Array.isArray(items) ? items : [];
-  const required =
+  const required: AssignedChecklistItem[] =
     assignedItems ??
     entries.map((item, index) => {
       const entry = isRecord(item) ? item : {};
@@ -59,6 +68,22 @@ function validateChecklistSubmission(
       incompleteItems,
     });
   }
+  const missingEvidence = required.flatMap((requiredItem) => {
+    const entry = entries.find((item) => isRecord(item) && item.id === requiredItem.id);
+    if (!isRecord(entry)) return [];
+    const problems: string[] = [];
+    if (requiredItem.requiresNote && !(typeof entry.note === 'string' && entry.note.trim())) {
+      problems.push(`${requiredItem.text}: add the required note.`);
+    }
+    if (requiredItem.requiresPhoto) {
+      const partDetails = isRecord(partDetailsValue) ? partDetailsValue : {};
+      const partValue = partDetails[requiredItem.id];
+      const part = isRecord(partValue) ? partValue : {};
+      if (!Array.isArray(part.attachments) || !part.attachments.length) problems.push(`${requiredItem.text}: upload the required photo.`);
+    }
+    return problems;
+  });
+  if (missingEvidence.length) throw new BadRequestException(missingEvidence.join('\n'));
   if (
     !Array.isArray(items) ||
     entries.length !== required.length ||
@@ -88,7 +113,8 @@ export function applyWorkOrderWorkflow(
   actor: ScheduleActor,
   assignedItems?: AssignedChecklistItem[],
 ) {
-  const prior = progressForClient(schedule);
+  incoming = normalizeChecklistProgressIds(incoming, assignedItems);
+  const prior = progressForClient(schedule, assignedItems);
   const chief =
     actor.roles.some(
       (r) => r.system === 'VMMS' && r.role === 'CHIEF_MECHANIC',
@@ -239,7 +265,7 @@ export function applyWorkOrderWorkflow(
       }
       if (intent === 'SUBMIT') {
         const items = records(progress.executionItems);
-        validateChecklistSubmission(items, assignedItems);
+        validateChecklistSubmission(items, assignedItems, progress.partDetails);
         for (const item of items.filter((item) => item.status === 'changed')) {
           const itemId = typeof item.id === 'string' ? item.id : '';
           const partDetails = isRecord(progress.partDetails)

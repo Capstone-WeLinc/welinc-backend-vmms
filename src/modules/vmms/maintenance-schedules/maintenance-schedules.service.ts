@@ -32,7 +32,11 @@ import {
   applyWorkOrderWorkflow,
   AssignedChecklistItem,
 } from './work-order-workflow';
-import { progressForClient, stateForStorage } from './work-order-state';
+import {
+  normalizeChecklistProgressIds,
+  progressForClient,
+  stateForStorage,
+} from './work-order-state';
 import { scheduleScope, ScheduleActor } from './schedule-access';
 import { CreateMaintenanceScheduleDto } from './dto/create-maintenance-schedule.dto';
 import { CreateMaintenanceScheduleExtensionDto } from './dto/create-maintenance-schedule-extension.dto';
@@ -193,7 +197,9 @@ export class MaintenanceSchedulesService {
       !Number.isFinite(date.getTime()) ||
       date.toISOString().slice(0, 10) !== value
     ) {
-      throw new BadRequestException('The requested target due date is invalid.');
+      throw new BadRequestException(
+        'The requested target due date is invalid.',
+      );
     }
     return date;
   }
@@ -542,12 +548,20 @@ export class MaintenanceSchedulesService {
         ...(requestedId
           ? { id: requestedId }
           : { type: { equals: title, mode: 'insensitive' as const } }),
-        deletedAt: null,
+        ...(requestedId && previous?.checklistTemplateId === requestedId
+          ? {}
+          : { deletedAt: null, isActive: true }),
       },
       select: {
         id: true,
         type: true,
-        items: { where: { deletedAt: null }, select: { id: true }, take: 1 },
+        items: {
+          where:
+            requestedId && previous?.checklistTemplateId === requestedId
+              ? {}
+              : { deletedAt: null },
+          select: { id: true }, take: 1,
+        },
       },
       take: 2,
     });
@@ -634,6 +648,15 @@ export class MaintenanceSchedulesService {
         where: { deletedAt: null, ...scope },
         orderBy: { createdAt: 'desc' },
         include: {
+          checklistTemplate: {
+            include: {
+              items: {
+                where: { deletedAt: null },
+                orderBy: { order: 'asc' },
+                select: { id: true, text: true },
+              },
+            },
+          },
           vrmsRepairReferrals: {
             orderBy: { createdAt: 'desc' },
             take: 1,
@@ -713,7 +736,10 @@ export class MaintenanceSchedulesService {
           startReferenceDate: this.formatDateOnly(schedule.startReferenceDate),
           previousScheduleId: schedule.previousScheduleId ?? null,
           approvalStatus: schedule.approvalStatus,
-          workOrderProgress: progressForClient(schedule),
+          workOrderProgress: progressForClient(
+            schedule,
+            schedule.checklistTemplate?.items,
+          ),
           repairReferral: schedule.vrmsRepairReferrals[0] ?? null,
           ...(includeCosts
             ? {
@@ -783,6 +809,36 @@ export class MaintenanceSchedulesService {
       const rows = await this.prisma.$queryRawUnsafe<RawScheduleRow[]>(
         `SELECT id, ${optionalColumn('work_order_number')} AS work_order_number, ${optionalColumn('log_number')} AS log_number, ${optionalColumn('vehicle_id')} AS vehicleId, title, status, ${optionalColumn('priority')} AS priority, ${optionalColumn('created_at')} AS created_at, ${optionalColumn('start_date')} AS start_date, ${optionalColumn('target_due_date')} AS target_due_date, ${optionalColumn('scheduled_date')} AS scheduled_date, assigned_mechanic, ${optionalColumn('chief_mechanic_id')} AS chief_mechanic_id, ${optionalColumn('chief_mechanic')} AS chief_mechanic, account_type, ${optionalColumn('outsourced_provider')} AS outsourced_provider, checklist_template_id, ${optionalColumn('garage_id')} AS garage_id, odometer_reading, trigger_type, ${optionalColumn('interval_km')} AS interval_km, ${optionalColumn('buffer_distance_km')} AS buffer_distance_km, ${optionalColumn('starting_reference_reading_km')} AS starting_reference_reading_km, ${optionalColumn('interval_type')} AS interval_type, ${optionalColumn('time_interval_value')} AS time_interval_value, ${optionalColumn('time_interval_unit')} AS time_interval_unit, ${optionalColumn('start_reference_date')} AS start_reference_date, ${optionalColumn('previous_schedule_id')} AS previous_schedule_id, ${optionalColumn('work_order_progress')} AS work_order_progress, ${optionalColumn('approval_status')} AS approval_status, ${optionalColumn('parts_cost')} AS parts_cost, ${optionalColumn('labor_cost')} AS labor_cost, ${optionalColumn('total_cost')} AS total_cost FROM maintenance_schedules ${whereClause} ORDER BY ${dateOrder} DESC`,
       );
+      const checklistItemsByTemplateId = new Map<
+        string,
+        AssignedChecklistItem[]
+      >();
+      const templateIds = [
+        ...new Set(
+          rows
+            .map((row) => row.checklist_template_id)
+            .filter((templateId): templateId is string => Boolean(templateId)),
+        ),
+      ];
+      if (templateIds.length) {
+        try {
+          const checklistItems = await this.prisma.checklistItem.findMany({
+            where: {
+              checklistTemplateId: { in: templateIds },
+            },
+            select: { id: true, text: true, checklistTemplateId: true, requiresNote: true, requiresPhoto: true },
+            orderBy: { order: 'asc' },
+          });
+          for (const item of checklistItems) {
+            const group =
+              checklistItemsByTemplateId.get(item.checklistTemplateId) ?? [];
+            group.push({ id: item.id, text: item.text, requiresNote: item.requiresNote, requiresPhoto: item.requiresPhoto });
+            checklistItemsByTemplateId.set(item.checklistTemplateId, group);
+          }
+        } catch {
+          // Keep the schema-drift fallback available when checklist tables are unavailable.
+        }
+      }
 
       return rows.map((r) => {
         const costs = this.normalizeCostPayload({
@@ -843,11 +899,14 @@ export class MaintenanceSchedulesService {
           ),
           previousScheduleId: r.previous_schedule_id ?? null,
           approvalStatus: r.approval_status,
-          workOrderProgress: progressForClient({
-            status: r.status,
-            approvalStatus: r.approval_status,
-            workOrderProgress: r.work_order_progress,
-          }),
+          workOrderProgress: progressForClient(
+            {
+              status: r.status,
+              approvalStatus: r.approval_status,
+              workOrderProgress: r.work_order_progress,
+            },
+            checklistItemsByTemplateId.get(r.checklist_template_id ?? ''),
+          ),
           ...(includeCosts
             ? {
                 partsCost: costs.partsCost,
@@ -1375,7 +1434,7 @@ export class MaintenanceSchedulesService {
           assignedMechanic: request.schedule.assignedMechanic,
         },
       })),
-      nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null,
+      nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
     };
   }
 
@@ -1458,9 +1517,7 @@ export class MaintenanceSchedulesService {
         actorName: event.actorName,
         previousStartDate: this.formatDateOnly(event.previousStartDate),
         newStartDate: this.formatDateOnly(event.newStartDate),
-        previousTargetDueDate: this.formatDateOnly(
-          event.previousTargetDueDate,
-        ),
+        previousTargetDueDate: this.formatDateOnly(event.previousTargetDueDate),
         newTargetDueDate: this.formatDateOnly(event.newTargetDueDate),
         changedAt: event.changedAt.toISOString(),
       })),
@@ -1476,7 +1533,9 @@ export class MaintenanceSchedulesService {
   ) {
     this.assertAdminActor(actor);
     if (!actor.name?.trim() || !actor.email?.trim()) {
-      throw new ForbiddenException('An authenticated Admin identity is required.');
+      throw new ForbiddenException(
+        'An authenticated Admin identity is required.',
+      );
     }
     if (decision !== 'APPROVE' && decision !== 'REJECT') {
       throw new BadRequestException('A valid extension decision is required.');
@@ -2396,7 +2455,9 @@ export class MaintenanceSchedulesService {
     const changedItemIds = Array.isArray(executionItems)
       ? new Set(
           executionItems.flatMap((item) =>
-            isRecord(item) && item.status === 'changed' && typeof item.id === 'string'
+            isRecord(item) &&
+            item.status === 'changed' &&
+            typeof item.id === 'string'
               ? [item.id]
               : [],
           ),
@@ -2425,7 +2486,9 @@ export class MaintenanceSchedulesService {
           'Every recorded part needs a valid non-negative unit price.',
         );
       }
-      return sum + Math.round((quantity * unitPrice + Number.EPSILON) * 100) / 100;
+      return (
+        sum + Math.round((quantity * unitPrice + Number.EPSILON) * 100) / 100
+      );
     }, 0);
     return Math.round((total + Number.EPSILON) * 100) / 100;
   }
@@ -2443,13 +2506,35 @@ export class MaintenanceSchedulesService {
       throw new BadRequestException(
         'A work order progress object is required.',
       );
-    const storedProgress = this.asProgressRecord(accessible.workOrderProgress);
+    const action = requestRecord.action;
+    if (action === 'SUBMIT' && !accessible.checklistTemplateId) {
+      throw new BadRequestException(
+        'No checklist is assigned. Ask Operations to assign a checklist before submitting.',
+      );
+    }
+    const assignedItems = accessible.checklistTemplateId
+      ? await this.prisma.checklistItem.findMany({
+          where: {
+            checklistTemplateId: accessible.checklistTemplateId,
+          },
+          select: { id: true, text: true, requiresNote: true, requiresPhoto: true },
+          orderBy: { order: 'asc' },
+        })
+      : undefined;
+    const storedProgress = normalizeChecklistProgressIds(
+      accessible.workOrderProgress,
+      assignedItems,
+    );
+    const requestedProgress = normalizeChecklistProgressIds(
+      input,
+      assignedItems,
+    );
+    input = requestedProgress as Prisma.InputJsonObject;
     const storedParts =
       storedProgress.partDetails &&
       typeof storedProgress.partDetails === 'object'
         ? (storedProgress.partDetails as Record<string, unknown>)
         : {};
-    const requestedProgress = input as Record<string, unknown>;
     const requestedParts =
       requestedProgress.partDetails &&
       typeof requestedProgress.partDetails === 'object'
@@ -2504,23 +2589,6 @@ export class MaintenanceSchedulesService {
         }
       }
     }
-    let assignedItems: AssignedChecklistItem[] | undefined;
-    const action = requestRecord.action;
-    if (action === 'SUBMIT') {
-      if (!accessible.checklistTemplateId) {
-        throw new BadRequestException(
-          'No checklist is assigned. Ask Operations to assign a checklist before submitting.',
-        );
-      }
-      assignedItems = await this.prisma.checklistItem.findMany({
-        where: {
-          checklistTemplateId: accessible.checklistTemplateId,
-          deletedAt: null,
-        },
-        select: { id: true, text: true },
-        orderBy: { order: 'asc' },
-      });
-    }
     const workflow = applyWorkOrderWorkflow(
       accessible,
       requestedProgress,
@@ -2528,8 +2596,7 @@ export class MaintenanceSchedulesService {
       actor,
       assignedItems,
     );
-    const workCompletedAt =
-      action === 'SUBMIT' ? new Date() : undefined;
+    const workCompletedAt = action === 'SUBMIT' ? new Date() : undefined;
     const recordedWorkCompletedAt = this.asProgressRecord(
       accessible.workOrderProgress,
     ).workCompletedAt;
@@ -2752,8 +2819,9 @@ export class MaintenanceSchedulesService {
       workOrderProgress: progressForClient(schedule),
       ...(this.repairReferrals
         ? {
-            repairReferral:
-              await this.repairReferrals.getLatestForSchedule(schedule.id),
+            repairReferral: await this.repairReferrals.getLatestForSchedule(
+              schedule.id,
+            ),
           }
         : {}),
       ...(this.canViewMaintenanceCosts(actor)
@@ -3078,7 +3146,8 @@ export class MaintenanceSchedulesService {
 
   private canonicalScheduleFields(schedule: CanonicalScheduleLike) {
     const normalized = {
-      triggerType: (schedule.triggerType ?? null) as MaintenanceTriggerType | null,
+      triggerType: (schedule.triggerType ??
+        null) as MaintenanceTriggerType | null,
       intervalType: (schedule.intervalType ?? null) as string | null,
       targetDueDate: this.toDateOrNull(schedule.targetDueDate),
       startReferenceDate: this.toDateOrNull(schedule.startReferenceDate),
@@ -3091,7 +3160,8 @@ export class MaintenanceSchedulesService {
     };
 
     const due = scheduleDue(normalized as any);
-    const status = (schedule.status ?? MaintenanceStatus.PENDING) as MaintenanceStatus;
+    const status = (schedule.status ??
+      MaintenanceStatus.PENDING) as MaintenanceStatus;
     let computedStatus: MaintenanceStatus = status;
 
     if (
@@ -3099,7 +3169,10 @@ export class MaintenanceSchedulesService {
       status === MaintenanceStatus.DUE ||
       status === MaintenanceStatus.OVERDUE
     ) {
-      if (normalized.triggerType === MaintenanceTriggerType.TIME && due.dueDate) {
+      if (
+        normalized.triggerType === MaintenanceTriggerType.TIME &&
+        due.dueDate
+      ) {
         const today = this.manilaDateString();
         if (today < due.dueDate) computedStatus = MaintenanceStatus.PENDING;
         else if (today === due.dueDate) computedStatus = MaintenanceStatus.DUE;

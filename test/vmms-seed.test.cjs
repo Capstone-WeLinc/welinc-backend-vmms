@@ -103,8 +103,8 @@ test('maintenance seed covers every demo truck and refreshes the same work order
   const original = new Map(schedules);
   t.mock.timers.setTime(runAt + dayMs);
   await seedVmms(prisma);
-  assert.equal(providers.length, 1);
-  assert.equal(templates.size, 5);
+  assert.equal(providers.length, 6);
+  assert.equal(templates.size, 8);
   assert.equal(schedules.size, original.size);
   const pending = new Set();
   const recurring = [...schedules.values()].filter(row => row.previousScheduleId);

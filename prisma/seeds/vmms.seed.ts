@@ -166,11 +166,11 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     {
       type: 'Engine Tune-up',
       items: [
-        'Replace spark plugs',
-        'Inspect ignition coils/wires',
-        'Replace air filter',
-        'Clean fuel injectors (if necessary)',
-        'Check engine timing and idle',
+        'Inspect diesel fuel filters and water separator',
+        'Test and service diesel injectors',
+        'Replace engine air filter if restricted',
+        'Check turbocharger and intake connections',
+        'Record engine fault codes and idle condition',
       ],
     },
     {
@@ -183,44 +183,129 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         'Inspect wiper blades',
       ],
     },
+    {
+      type: 'Fuel Injection Service',
+      items: [
+        'Test injection pump pressure and timing',
+        'Bench-test injectors and record results',
+        'Replace fuel filters and injector seals as needed',
+        'Inspect fuel lines for leaks',
+        'Verify engine start and idle after service',
+      ],
+    },
+    {
+      type: 'Body and Paint Repair',
+      items: [
+        'Inspect damaged panels and cab mounts',
+        'Straighten or replace damaged body panels',
+        'Prepare, prime, and refinish repaired panels',
+        'Verify lamps, reflectors, and safety markings',
+        'Inspect finish and repair workmanship',
+      ],
+    },
+    {
+      type: 'Cooling System and Aircon Service',
+      items: [
+        'Pressure-test radiator and cooling system',
+        'Inspect radiator core, cap, hoses, and clamps',
+        'Flush system and refill with correct coolant',
+        'Inspect compressor, condenser, belt, and fan',
+        'Verify operating temperature and cabin vent output',
+      ],
+    },
   ];
 
   const seededTemplates: any[] = [];
+  const seededChecklistItemsByType = new Map<
+    string,
+    { id: string; text: string }[]
+  >();
   for (const templateData of checklistTemplatesData) {
-    const existing = await prisma.checklistTemplate.findUnique({
-      where: { type: templateData.type },
+    let t = await prisma.checklistTemplate.findFirst({
+      where: { type: templateData.type, isActive: true, deletedAt: null },
     });
-    if (existing?.deletedAt)
-      throw new Error(
-        `Cannot seed checklist "${templateData.type}": its registered template is soft-deleted.`,
-      );
-
-    const t = await prisma.checklistTemplate.upsert({
-      where: { type: templateData.type },
-      update: {},
-      create: {
-        type: templateData.type,
-      },
-    });
+    const createdNewTemplate = !t;
+    if (!t) {
+      const latest = await prisma.checklistTemplate.findFirst({
+        where: { type: templateData.type }, orderBy: { version: 'desc' }, select: { version: true },
+      });
+      t = await prisma.checklistTemplate.create({
+        data: { type: templateData.type, version: (latest?.version ?? 0) + 1, activeType: templateData.type },
+      });
+    }
 
     const existingItems = await prisma.checklistItem.findMany({
       where: { checklistTemplateId: t.id, deletedAt: null },
-      select: { text: true },
+      select: { id: true, text: true, instruction: true, expectedResult: true, requiresNote: true, requiresPhoto: true, order: true },
     });
     const existingTexts = new Set(existingItems.map((item) => item.text));
     const missingItems = templateData.items.filter(
       (text) => !existingTexts.has(text),
     );
-    if (missingItems.length) {
-      await prisma.checklistItem.createMany({
-        data: missingItems.map((text) => ({
-          checklistTemplateId: t.id,
-          text,
-          order: templateData.items.indexOf(text),
-        })),
-        skipDuplicates: true,
-      });
+    const needsGuidance = existingItems.some((item) => !item.instruction || !item.expectedResult);
+    const seededItem = (text: string, order: number) => ({
+      text,
+      order,
+      instruction: `Follow the manufacturer's service procedure for: ${text.toLowerCase()}.`,
+      expectedResult: 'Work is within specification; record any fault, measurement, or exception.',
+      requiresNote: /record|pressure|thickness|condition|fault code|timing/i.test(text),
+      requiresPhoto: /inspect|leak|wear|damage|rotor|line|hose|panel/i.test(text),
+    });
+    if (missingItems.length || needsGuidance) {
+      if (createdNewTemplate) {
+        await prisma.checklistItem.createMany({
+          data: templateData.items.map((text, index) => ({
+            ...seededItem(text, index), checklistTemplateId: t!.id,
+          })),
+          skipDuplicates: true,
+        });
+      } else {
+        await prisma.checklistTemplate.update({ where: { id: t.id }, data: { isActive: false, activeType: null } });
+        const latest = await prisma.checklistTemplate.findFirst({
+          where: { type: templateData.type }, orderBy: { version: 'desc' }, select: { version: true },
+        });
+        const defaults = await prisma.vehicleMaintenanceDefault.findMany({ where: { checklistTemplateId: t.id } });
+        const next = await prisma.checklistTemplate.create({
+          data: {
+            type: templateData.type,
+            version: (latest?.version ?? 0) + 1,
+            activeType: templateData.type,
+            items: {
+              create: [
+                ...existingItems.map((item) => item.instruction && item.expectedResult ? {
+                  text: item.text, order: item.order, instruction: item.instruction,
+                  expectedResult: item.expectedResult, requiresNote: item.requiresNote, requiresPhoto: item.requiresPhoto,
+                } : seededItem(item.text, item.order)),
+                ...missingItems.map((text) => seededItem(text, templateData.items.indexOf(text))),
+              ],
+            },
+          },
+        });
+        for (const entry of defaults) await prisma.vehicleMaintenanceDefault.create({
+          data: { vehicleId: entry.vehicleId, checklistTemplateId: next.id, intervalKm: entry.intervalKm, bufferDistanceKm: entry.bufferDistanceKm },
+        });
+        t = next;
+      }
     }
+
+    const persistedItems = await prisma.checklistItem.findMany({
+      where: { checklistTemplateId: t.id, deletedAt: null },
+      select: { id: true, text: true },
+      orderBy: { order: 'asc' },
+    });
+    const persistedItemsByText = new Map(
+      persistedItems.map((item) => [item.text, item]),
+    );
+    const missingPersistedItem = templateData.items.find((text) => !persistedItemsByText.has(text));
+    if (missingPersistedItem) {
+      throw new Error(
+        `Cannot seed checklist "${templateData.type}": a configured item was not persisted.`,
+      );
+    }
+    seededChecklistItemsByType.set(
+      templateData.type,
+      persistedItems,
+    );
 
     seededTemplates.push(t);
   }
@@ -275,26 +360,94 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
   const templateByType = new Map(
     seededTemplates.map((template) => [template.type, template]),
   );
-  const checklistItemsByType = new Map(
-    checklistTemplatesData.map((template) => [template.type, template.items]),
-  );
+  const checklistItemsByType = seededChecklistItemsByType;
 
   const demoProviderName = 'VMMS Demo Workshop';
-  const matchingDemoProviders = await prisma.outsourcedProvider.findMany({
-    where: { name: { equals: demoProviderName, mode: 'insensitive' } },
+  const demoProviders = [
+    {
+      key: 'vmms-demo-workshop',
+      name: demoProviderName,
+      contactPerson: 'Ramon Dela Cruz',
+      phone: '+63 2 8555 0101',
+      address: '45 Service Road, Brgy. Balibago, Santa Rosa, Laguna',
+    },
+    {
+      key: 'truck-dealer-service-center',
+      name: 'South Luzon Truck Center (Casa)',
+      contactPerson: 'Liza Mendoza',
+      phone: '+63 49 8555 0142',
+      address: 'National Highway, Brgy. Canlalay, Biñan, Laguna',
+    },
+    {
+      key: 'engine-machine-shop',
+      name: 'Precision Diesel Engine Machine Shop',
+      contactPerson: 'Eduardo Reyes',
+      phone: '+63 2 8555 0216',
+      address: '19 J.P. Rizal Street, Brgy. San Roque, Marikina City',
+    },
+    {
+      key: 'fuel-injection-shop',
+      name: 'Common Rail Fuel Injection Center',
+      contactPerson: 'Maricel Santos',
+      phone: '+63 2 8555 0328',
+      address: '106 McArthur Highway, Brgy. Potrero, Malabon City',
+    },
+    {
+      key: 'body-and-paint-shop',
+      name: 'Fleetline Truck Body and Paint Shop',
+      contactPerson: 'Joel Bautista',
+      phone: '+63 44 8555 0413',
+      address: 'Industrial Road, Brgy. Tabang, Guiguinto, Bulacan',
+    },
+    {
+      key: 'aircon-and-radiator-shop',
+      name: 'Coolway Truck Aircon and Radiator Shop',
+      contactPerson: 'Nina Garcia',
+      phone: '+63 2 8555 0527',
+      address: '72 Marcos Highway, Brgy. Mayamot, Antipolo, Rizal',
+    },
+  ];
+  const existingDemoProviders = await prisma.outsourcedProvider.findMany({
+    where: {
+      OR: demoProviders.map(({ name }) => ({
+        name: { equals: name, mode: 'insensitive' as const },
+      })),
+    },
     orderBy: { name: 'asc' },
   });
-  if (matchingDemoProviders.length > 1) {
-    throw new Error(
-      `Cannot seed VMMS schedules: multiple providers match "${demoProviderName}".`,
-    );
+  const existingDemoProviderByName = new Map<
+    string,
+    (typeof existingDemoProviders)[number]
+  >();
+  for (const provider of existingDemoProviders) {
+    const normalizedName = provider.name.toLowerCase();
+    if (existingDemoProviderByName.has(normalizedName)) {
+      throw new Error(
+        `Cannot seed VMMS schedules: multiple providers match "${provider.name}".`,
+      );
+    }
+    existingDemoProviderByName.set(normalizedName, provider);
   }
-  if (matchingDemoProviders[0] && !matchingDemoProviders[0].isActive) {
-    throw new Error(
-      `Cannot seed VMMS schedules: provider "${demoProviderName}" is inactive.`,
-    );
+  for (const provider of demoProviders) {
+    const existing = existingDemoProviderByName.get(provider.name.toLowerCase());
+    if (existing && !existing.isActive) {
+      throw new Error(
+        `Cannot seed VMMS schedules: provider "${provider.name}" is inactive.`,
+      );
+    }
+    if (!existing) {
+      await prisma.outsourcedProvider.create({
+        data: {
+          id: seedId(`outsourced-provider:${provider.key}`),
+          name: provider.name,
+          contactPerson: provider.contactPerson,
+          phone: provider.phone,
+          address: provider.address,
+          isActive: true,
+        },
+      });
+    }
   }
-  const existingDemoProvider = matchingDemoProviders[0];
 
   type SeedScheduleFixture = {
     identity: string;
@@ -322,6 +475,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       quantity: number;
       materialCost: number;
     }[];
+    outsourcedProvider?: string;
   };
 
   const scheduleFixtures: SeedScheduleFixture[] = [
@@ -362,13 +516,13 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 15000,
       bufferDistanceKm: 1000,
       maintenanceClass: 'PREVENTIVE',
-      partsCost: 9600,
+      partsCost: 2400,
       laborCost: 900,
       parts: [
         {
-          checklistItem: 'Replace spark plugs',
-          partsUsed: 'Spark plugs',
-          quantity: 4,
+          checklistItem: 'Inspect diesel fuel filters and water separator',
+          partsUsed: 'Diesel fuel filter set',
+          quantity: 1,
           materialCost: 2400,
         },
       ],
@@ -437,10 +591,10 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       laborCost: 1200,
       parts: [
         {
-          checklistItem: 'Replace spark plugs',
-          partsUsed: 'Spark plugs',
-          quantity: 4,
-          materialCost: 3200,
+          checklistItem: 'Replace engine air filter if restricted',
+          partsUsed: 'Heavy-duty engine air filter',
+          quantity: 1,
+          materialCost: 12800,
         },
       ],
     },
@@ -488,6 +642,70 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
           materialCost: 4500,
         },
       ],
+      outsourcedProvider: 'South Luzon Truck Center (Casa)',
+    },
+    {
+      identity: 'nre-outsourced-diesel-engine-service',
+      vehiclePlate: 'NRE 471',
+      title: 'Engine Tune-up',
+      status: MaintenanceStatus.COMPLETED,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 42,
+      mechanicIndex: 1,
+      accountType: AccountType.OUTSOURCED,
+      triggerType: MaintenanceTriggerType.MANUAL,
+      maintenanceClass: 'REPAIR',
+      partsCost: 8400,
+      laborCost: 6200,
+      parts: [
+        {
+          checklistItem: 'Test and service diesel injectors',
+          partsUsed: 'Reconditioned diesel injector nozzle',
+          quantity: 1,
+          materialCost: 8400,
+        },
+      ],
+      outsourcedProvider: 'Precision Diesel Engine Machine Shop',
+    },
+    {
+      identity: 'cak-outsourced-fuel-injection-service',
+      vehiclePlate: 'CAK 9043',
+      title: 'Fuel Injection Service',
+      status: MaintenanceStatus.IN_PROGRESS,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 3,
+      mechanicIndex: 2,
+      accountType: AccountType.OUTSOURCED,
+      triggerType: MaintenanceTriggerType.MANUAL,
+      progressState: 'IN_PROGRESS',
+      outsourcedProvider: 'Common Rail Fuel Injection Center',
+    },
+    {
+      identity: 'wob-outsourced-body-and-paint-repair',
+      vehiclePlate: 'WOB 2947',
+      title: 'Body and Paint Repair',
+      status: MaintenanceStatus.PENDING,
+      priority: MaintenancePriority.MEDIUM,
+      createdDaysAgo: 1,
+      mechanicIndex: 3,
+      accountType: AccountType.OUTSOURCED,
+      triggerType: MaintenanceTriggerType.MANUAL,
+      outsourcedProvider: 'Fleetline Truck Body and Paint Shop',
+    },
+    {
+      identity: 'pxw-outsourced-cooling-and-aircon-service',
+      vehiclePlate: 'PXW 382',
+      title: 'Cooling System and Aircon Service',
+      status: MaintenanceStatus.DUE,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 4,
+      mechanicIndex: 4,
+      accountType: AccountType.OUTSOURCED,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 30000,
+      bufferDistanceKm: 1000,
+      dueOffsetKm: 0,
+      outsourcedProvider: 'Coolway Truck Aircon and Radiator Shop',
     },
     {
       identity: 'ndg-tire-rotation-upcoming',
@@ -586,6 +804,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       timeDueInDays: -7,
       progressState: 'IN_PROGRESS',
       overdueFromStatus: MaintenanceStatus.IN_PROGRESS,
+    outsourcedProvider: 'VMMS Demo Workshop',
     },
     {
       identity: 'nre-brake-inspection-upcoming',
@@ -600,6 +819,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 18000,
       bufferDistanceKm: 800,
       dueOffsetKm: 4000,
+    outsourcedProvider: 'South Luzon Truck Center (Casa)',
     },
     {
       identity: 'pxw-general-inspection-cancelled',
@@ -668,6 +888,28 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         triggerType: MaintenanceTriggerType.MANUAL,
         maintenanceClass: 'PREVENTIVE',
         laborCost: [450, 650, 350, 500][quarter],
+        partsCost:
+          quarter === 0 ? 750 : quarter === 2 ? 360 : undefined,
+        parts:
+          quarter === 0
+            ? [
+                {
+                  checklistItem: 'Replace oil filter',
+                  partsUsed: 'Diesel oil filter',
+                  quantity: 1,
+                  materialCost: 750,
+                },
+              ]
+            : quarter === 2
+              ? [
+                  {
+                    checklistItem: 'Rotate tires according to pattern',
+                    partsUsed: 'Wheel balancing weights',
+                    quantity: 4,
+                    materialCost: 90,
+                  },
+                ]
+              : undefined,
       });
     }
     if (truck.status === 'UNDER_MAINTENANCE') {
@@ -783,13 +1025,14 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       isCompleted ||
       fixture.status === MaintenanceStatus.DONE ||
       progressState === 'SUBMITTED';
+    const checklistItemTexts = checklistItems.map(({ text }) => text);
     const parts = fixture.parts ?? [];
     const itemizedPartsCost = Math.round(
       parts.reduce((total, part) => total + part.quantity * part.materialCost, 0) * 100,
     ) / 100;
     const invalidPart = parts.find(
       (part) =>
-        !checklistItems.includes(part.checklistItem) ||
+        !checklistItemTexts.includes(part.checklistItem) ||
         !part.partsUsed.trim() ||
         !Number.isSafeInteger(part.quantity) ||
         part.quantity <= 0 ||
@@ -813,15 +1056,22 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         `Seeded parts for "${fixture.identity}" must use distinct checklist items.`,
       );
     }
-    const executionItems = checklistItems.map((item, itemIndex) => {
-      const part = partsByChecklistItem.get(item);
+    const executionItems = checklistItems.map((item) => {
+      const part = partsByChecklistItem.get(item.text);
       return {
-        id: `${fixture.identity}:execution-${itemIndex + 1}`,
-        label: item,
+        id: item.id,
+        label: item.text,
         status: part ? 'changed' : checklistComplete ? 'checked' : 'pending',
         note: part
           ? `Replaced ${part.partsUsed} during synthetic service.`
           : `Synthetic ${fixture.title.toLowerCase()} check recorded.`,
+        ...(part
+          ? {
+              partsUsed: part.partsUsed,
+              partsCost: part.materialCost,
+              quantity: part.quantity,
+            }
+          : {}),
       };
     });
     const partDetails: Record<
@@ -833,10 +1083,10 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         attachments: never[];
       }
     > = {};
-    for (const [itemIndex, item] of checklistItems.entries()) {
-      const part = partsByChecklistItem.get(item);
+    for (const item of checklistItems) {
+      const part = partsByChecklistItem.get(item.text);
       if (!part) continue;
-      partDetails[executionItems[itemIndex].id] = {
+      partDetails[item.id] = {
         partsUsed: part.partsUsed,
         quantity: part.quantity,
         materialCost: part.materialCost,
@@ -846,12 +1096,11 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const workOrderProgress = hasWorkProgress
       ? {
           chiefMechanic: chiefMechanic.name,
-          checklist: checklistItems.map((item, itemIndex) => {
+          inspectionItems: checklistItems.map((item) => {
             const completed = checklistComplete;
             return {
-              id: `${fixture.identity}:execution-${itemIndex + 1}`,
-              item,
-              label: item,
+              id: item.id,
+              label: item.text,
               completed,
               status: completed ? 'pass' : 'pending',
               note: completed
@@ -866,17 +1115,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
             };
           }),
           executionItems,
-          inspectionItems: executionItems.map((item) => {
-            const completed = checklistComplete;
-            return {
-              id: item.id,
-              label: item.label,
-              status: completed ? 'pass' : 'pending',
-              note: completed
-                ? `Synthetic ${fixture.title.toLowerCase()} inspection recorded.`
-                : '',
-            };
-          }),
           ...(parts.length > 0 ? { partDetails } : {}),
           ...(fixture.overdueFromStatus
             ? { overdueFromStatus: fixture.overdueFromStatus }
@@ -925,7 +1163,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       accountType: fixture.accountType,
       outsourcedProvider:
         fixture.accountType === AccountType.OUTSOURCED
-          ? demoProviderName
+          ? (fixture.outsourcedProvider ?? demoProviderName)
           : null,
       checklistTemplateId: checklistTemplate.id,
       garageId: vehicle.garageId,
@@ -954,12 +1192,37 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
   });
 
   const assertCompletedScheduleHasProgress = (schedule: any) => {
+    if (schedule.status !== MaintenanceStatus.COMPLETED) return;
+    const expectedItems = checklistItemsByType.get(schedule.title) ?? [];
+    const expectedItemIds = new Set(expectedItems.map(({ id }) => id));
+    const progress = schedule.workOrderProgress as
+      | Record<string, any>
+      | null
+      | undefined;
     if (
-      schedule.status === MaintenanceStatus.COMPLETED &&
-      schedule.workOrderProgress == null
+      !progress ||
+      !Array.isArray(progress.executionItems) ||
+      !progress.executionItems.length ||
+      !Array.isArray(progress.inspectionItems) ||
+      !progress.inspectionItems.length ||
+      progress.executionItems.length !== expectedItems.length ||
+      progress.inspectionItems.length !== expectedItems.length ||
+      progress.executionItems.some(
+        (item: { id?: unknown }) =>
+          typeof item.id !== 'string' ||
+          !expectedItemIds.has(item.id),
+      ) ||
+      progress.inspectionItems.some(
+        (item: { id?: unknown }) =>
+          typeof item.id !== 'string' ||
+          !expectedItemIds.has(item.id),
+      ) ||
+      Object.keys(progress.partDetails ?? {}).some(
+        (itemId) => !expectedItemIds.has(itemId),
+      )
     ) {
       throw new Error(
-        `Completed maintenance schedule for vehicle ${schedule.vehicleId} must include workOrderProgress in seed data.`,
+        `Completed maintenance schedule for vehicle ${schedule.vehicleId} must use persisted checklist item IDs for execution, inspection, and parts progress.`,
       );
     }
   };
@@ -1001,16 +1264,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     [...(pendingScheduleIdsByKey.get(key) ?? [])].some((id) => id !== exceptId);
   existingPending.forEach(registerPendingSchedule);
   const existingPendingIds = new Set(existingPending.map(({ id }) => id));
-
-  if (!existingDemoProvider) {
-    await prisma.outsourcedProvider.create({
-      data: {
-        id: seedId('outsourced-provider:vmms-demo-workshop'),
-        name: demoProviderName,
-        isActive: true,
-      },
-    });
-  }
 
   const sequenceOnlyWorkOrderNumber = (workOrderNumber: string) => {
     const suffix = workOrderNumber?.match(/(\d+)$/)?.[1];

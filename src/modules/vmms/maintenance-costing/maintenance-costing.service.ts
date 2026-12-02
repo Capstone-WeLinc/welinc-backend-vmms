@@ -70,12 +70,10 @@ function executionPartsCost(progress: Prisma.JsonValue | null): number {
       const legacy = items.reduce<number>((sum, item) => {
         if (!item || typeof item !== 'object' || Array.isArray(item))
           return sum;
-        return (
-          sum +
-          (decimalNumber(
-            (item as Record<string, Prisma.JsonValue>).partsCost,
-          ) ?? 0)
-        );
+        const record = item as Record<string, Prisma.JsonValue>;
+        const quantity = decimalNumber(record.quantity) ?? 1;
+        const unitPrice = decimalNumber(record.partsCost) ?? 0;
+        return quantity > 0 ? sum + quantity * unitPrice : sum;
       }, 0);
       if (legacy > 0) return legacy;
     }
@@ -95,7 +93,9 @@ function executionPartsCost(progress: Prisma.JsonValue | null): number {
     const part = detail as Record<string, Prisma.JsonValue>;
     if (typeof part.partsUsed !== 'string' || !part.partsUsed.trim())
       return sum;
-    return sum + (decimalNumber(part.materialCost) ?? 0);
+    const quantity = decimalNumber(part.quantity) ?? 1;
+    const unitPrice = decimalNumber(part.materialCost) ?? 0;
+    return quantity > 0 ? sum + quantity * unitPrice : sum;
   }, 0);
 }
 

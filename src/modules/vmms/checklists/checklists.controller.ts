@@ -38,6 +38,17 @@ export class ChecklistsController {
     return this.checklistsService.findAll();
   }
 
+  @Get('snapshot')
+  @Roles(
+    UserRole.ADMIN,
+    UserRole.OPERATIONS,
+    UserRole.CHIEF_MECHANIC,
+    UserRole.MECHANIC,
+  )
+  findSnapshot() {
+    return this.checklistsService.findSnapshot();
+  }
+
   @Get(':id')
   @Roles(
     UserRole.ADMIN,
