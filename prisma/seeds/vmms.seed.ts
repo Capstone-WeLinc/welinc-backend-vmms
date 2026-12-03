@@ -986,8 +986,11 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         startingReferenceReadingKm =
           vehicle.odometer + dueOffsetKm - intervalKm;
       }
+      // A truck whose live reading is below one interval (a reading typed in
+      // on a hosted database the seed does not own) is on its first service
+      // interval: count it from 0 km instead of failing the whole seed.
+      startingReferenceReadingKm = Math.max(0, startingReferenceReadingKm);
       if (
-        startingReferenceReadingKm < 0 ||
         startingReferenceReadingKm > odometerReading ||
         odometerReading > vehicle.odometer
       ) {

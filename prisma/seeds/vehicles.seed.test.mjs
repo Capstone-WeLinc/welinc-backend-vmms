@@ -102,3 +102,36 @@ test('seed fails before writing vehicles when a required branch is missing', asy
   );
   assert.equal(prisma.upserts.length, 0);
 });
+
+test('seed raises a seed-owned truck that fell behind the demo reading', async () => {
+  const { seedId } = require('./seed-id');
+  const existingVehicles = [
+    { id: seedId('vehicle:PXW 382'), plateNumber: 'PXW 382', odometer: 19000 },
+    {
+      id: seedId('vehicle:NDG 5821'),
+      plateNumber: 'NDG 5821',
+      odometer: 120000,
+    },
+  ];
+  const prisma = createPrismaMock(branches, existingVehicles);
+  await seedVehicles(prisma);
+
+  const pxw = prisma.upserts.find((row) => row.where.plateNumber === 'PXW 382');
+  assert.equal(pxw.update.odometer, 35435);
+  const raised = prisma.auditRows.find(
+    (row) => row.id === seedId('odometer:PXW 382:fleet-expansion'),
+  );
+  assert.equal(raised.previousValue, '19000');
+  assert.equal(raised.newValue, '35435');
+
+  const ndg = prisma.upserts.find(
+    (row) => row.where.plateNumber === 'NDG 5821',
+  );
+  assert.equal('odometer' in ndg.update, false);
+  assert.equal(
+    prisma.auditRows.some(
+      (row) => row.id === seedId('odometer:NDG 5821:fleet-expansion'),
+    ),
+    false,
+  );
+});
