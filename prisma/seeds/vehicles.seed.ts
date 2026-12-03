@@ -25,10 +25,15 @@ export async function seedVehicles(prisma: Prisma.TransactionClient) {
   const byPlate = new Map(
     existing.map((vehicle) => [vehicle.plateNumber, vehicle]),
   );
-  const legacyReadings: Record<string, number> = {
-    'PXW 382': 19000,
-    'WOB 2947': 35000,
-  };
+  // A seed-owned truck whose live reading fell behind the demo fleet (an
+  // older seed's reading, or a value typed in before the fleet grew) is
+  // raised to the demo reading: odometers only go up, and the schedule
+  // fixtures in vmms.seed.ts are sized to the demo readings. A higher live
+  // reading is kept.
+  const isBehindDemo = (
+    previous: { odometer: number } | undefined,
+    demoOdometer: number,
+  ) => previous != null && previous.odometer < demoOdometer;
 
   const today = new Date();
   const windowStart = new Date(today);
@@ -57,14 +62,12 @@ export async function seedVehicles(prisma: Prisma.TransactionClient) {
           status,
           odometer,
         },
-        // Refresh seed-owned specifications, preserving live availability and mileage.
+        // Refresh seed-owned specifications, preserving live availability and any mileage at or above the demo reading.
         update:
           previous?.id === id
             ? {
                 ...metadata,
-                ...(legacyReadings[truck.plateNumber] === previous.odometer
-                  ? { odometer }
-                  : {}),
+                ...(isBehindDemo(previous, odometer) ? { odometer } : {}),
               }
             : {},
       });
@@ -105,12 +108,12 @@ export async function seedVehicles(prisma: Prisma.TransactionClient) {
       ),
     }));
     const previous = byPlate.get(vehicle.plateNumber);
-    if (previous && legacyReadings[truck.plateNumber] === previous.odometer) {
+    if (previous && isBehindDemo(previous, truck.odometer)) {
       entries.push({
         ...entries[2],
         id: seedId(`odometer:${truck.plateNumber}:fleet-expansion`),
         previousValue: String(previous.odometer),
-        newValue: String(vehicle.odometer),
+        newValue: String(truck.odometer),
         createdAt: today,
       });
     }
