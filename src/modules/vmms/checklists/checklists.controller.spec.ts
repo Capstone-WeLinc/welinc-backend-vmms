@@ -88,17 +88,18 @@ describe('checklist HTTP permissions', () => {
     },
   );
 
-  it.each(writes)('allows VMMS Admin %s %s', async (method, path, handler) => {
-    await request(app.getHttpServer())
-      [method](path)
-      .set('Authorization', `Bearer ${token([vmmsRole(UserRole.ADMIN)])}`)
-      .send({ type: 'PMS', items: [] })
-      .expect(method === 'post' ? 201 : 200);
-    expect(service[handler]).toHaveBeenCalledTimes(1);
+  describe.each([UserRole.ADMIN, UserRole.OPERATIONS])('%s writes', (role) => {
+    it.each(writes)('allows VMMS %s %s', async (method, path, handler) => {
+      await request(app.getHttpServer())
+        [method](path)
+        .set('Authorization', `Bearer ${token([vmmsRole(role)])}`)
+        .send({ type: 'PMS', items: [] })
+        .expect(method === 'post' ? 201 : 200);
+      expect(service[handler]).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe.each([
-    UserRole.OPERATIONS,
     UserRole.CHIEF_MECHANIC,
     UserRole.MECHANIC,
   ])('%s writes', (role) => {
