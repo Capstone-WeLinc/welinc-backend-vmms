@@ -50,6 +50,7 @@ export class VmmsConfigService {
 
   async listOutsourcedProviders() {
     const providers = await this.prisma.outsourcedProvider.findMany({
+      where: { deletedAt: null },
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
       select: {
         id: true,
@@ -88,10 +89,31 @@ export class VmmsConfigService {
     }
     const duplicate = await this.prisma.outsourcedProvider.findFirst({
       where: { name: { equals: name, mode: 'insensitive' } },
-      select: { id: true },
+      select: { id: true, deletedAt: true },
     });
-    if (duplicate)
+    if (duplicate && !duplicate.deletedAt)
       throw new ConflictException('This provider is already registered.');
+    if (duplicate?.deletedAt) {
+      return this.prisma.outsourcedProvider.update({
+        where: { id: duplicate.id },
+        data: {
+          name,
+          contactPerson: this.normalizeOptionalText(input.contactPerson),
+          phone: this.normalizeOptionalText(input.phone),
+          address: this.normalizeOptionalText(input.address),
+          isActive: true,
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          name: true,
+          contactPerson: true,
+          phone: true,
+          address: true,
+          isActive: true,
+        },
+      });
+    }
     return this.prisma.outsourcedProvider.create({
       data: {
         name,
@@ -109,7 +131,8 @@ export class VmmsConfigService {
     const current = await this.prisma.outsourcedProvider.findUnique({
       where: { id },
     });
-    if (!current) throw new NotFoundException('Outsourced provider not found.');
+    if (!current || current.deletedAt)
+      throw new NotFoundException('Outsourced provider not found.');
     if (
       input.name !== undefined &&
       (typeof input.name !== 'string' ||
@@ -170,9 +193,12 @@ export class VmmsConfigService {
   async deleteOutsourcedProvider(id: string) {
     const current = await this.prisma.outsourcedProvider.findUnique({
       where: { id },
-      select: { id: true, name: true },
+      select: { id: true, name: true, isActive: true, deletedAt: true },
     });
     if (!current) throw new NotFoundException('Outsourced provider not found.');
+    if (current.deletedAt) {
+      return { id: current.id, name: current.name, isActive: false };
+    }
 
     const usageCount = await this.countOutsourcedProviderUsage(current.name);
     if (usageCount > 0) {
@@ -181,8 +207,9 @@ export class VmmsConfigService {
       );
     }
 
-    return this.prisma.outsourcedProvider.delete({
+    return this.prisma.outsourcedProvider.update({
       where: { id },
+      data: { deletedAt: new Date(), isActive: false },
       select: { id: true, name: true, isActive: true },
     });
   }
