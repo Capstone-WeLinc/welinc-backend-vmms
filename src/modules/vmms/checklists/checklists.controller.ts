@@ -18,7 +18,7 @@ import { Roles, RoleSystem } from '../../../auth/decorators/roles.decorator';
 @Controller('checklists')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @RoleSystem(SystemType.VMMS)
-@Roles(UserRole.ADMIN)
+@Roles(UserRole.ADMIN, UserRole.OPERATIONS)
 export class ChecklistsController {
   constructor(private readonly checklistsService: ChecklistsService) {}
 

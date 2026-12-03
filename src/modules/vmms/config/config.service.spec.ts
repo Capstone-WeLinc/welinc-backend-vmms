@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PrismaService } from '../../../shared/prisma.service';
 import { VmmsConfigService } from './config.service';
@@ -16,7 +16,6 @@ describe('VmmsConfigService outsourced providers', () => {
       findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
-      delete: jest.fn(),
     },
     maintenanceSchedule: {
       groupBy: jest.fn(),
@@ -39,6 +38,9 @@ describe('VmmsConfigService outsourced providers', () => {
     await expect(service.listOutsourcedProviders()).resolves.toEqual([
       { ...provider, usageCount: 3 },
     ]);
+    expect(prisma.outsourcedProvider.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { deletedAt: null } }),
+    );
     expect(prisma.maintenanceSchedule.groupBy).toHaveBeenCalledWith({
       by: ['outsourcedProvider'],
       where: { outsourcedProvider: { not: null } },
@@ -91,6 +93,55 @@ describe('VmmsConfigService outsourced providers', () => {
     expect(prisma.outsourcedProvider.update).not.toHaveBeenCalled();
   });
 
+  it('restores a soft-deleted provider when Operations creates the same name', async () => {
+    const deletedAt = new Date('2026-12-01T00:00:00.000Z');
+    prisma.outsourcedProvider.findFirst.mockResolvedValue({
+      id: provider.id,
+      deletedAt,
+    });
+    const restored = {
+      ...provider,
+      contactPerson: 'New Contact',
+      phone: null,
+      address: null,
+      isActive: true,
+    };
+    prisma.outsourcedProvider.update.mockResolvedValue(restored);
+
+    await expect(
+      service.createOutsourcedProvider({
+        name: provider.name,
+        contactPerson: ' New Contact ',
+      }),
+    ).resolves.toEqual(restored);
+    expect(prisma.outsourcedProvider.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: provider.id },
+        data: {
+          name: provider.name,
+          contactPerson: 'New Contact',
+          phone: null,
+          address: null,
+          isActive: true,
+          deletedAt: null,
+        },
+      }),
+    );
+    expect(prisma.outsourcedProvider.create).not.toHaveBeenCalled();
+  });
+
+  it('does not allow editing a soft-deleted provider by ID', async () => {
+    prisma.outsourcedProvider.findUnique.mockResolvedValue({
+      ...provider,
+      deletedAt: new Date(),
+    });
+
+    await expect(
+      service.updateOutsourcedProvider(provider.id, { isActive: true }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.outsourcedProvider.update).not.toHaveBeenCalled();
+  });
+
   it('allows status changes and blocks deletion for a used provider', async () => {
     prisma.outsourcedProvider.findUnique.mockResolvedValue(provider);
     prisma.maintenanceSchedule.count.mockResolvedValue(1);
@@ -105,20 +156,44 @@ describe('VmmsConfigService outsourced providers', () => {
     await expect(
       service.deleteOutsourcedProvider(provider.id),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.outsourcedProvider.delete).not.toHaveBeenCalled();
+    expect(prisma.outsourcedProvider.update).toHaveBeenCalledTimes(1);
   });
 
-  it('allows deleting an unused provider', async () => {
+  it('soft-deletes an unused provider and leaves its row in place', async () => {
     prisma.outsourcedProvider.findUnique.mockResolvedValue(provider);
     prisma.maintenanceSchedule.count.mockResolvedValue(0);
-    prisma.outsourcedProvider.delete.mockResolvedValue(provider);
+    prisma.outsourcedProvider.update.mockResolvedValue({
+      id: provider.id,
+      name: provider.name,
+      isActive: false,
+    });
 
     await expect(
       service.deleteOutsourcedProvider(provider.id),
-    ).resolves.toEqual(provider);
-    expect(prisma.outsourcedProvider.delete).toHaveBeenCalledWith({
+    ).resolves.toEqual({
+      id: provider.id,
+      name: provider.name,
+      isActive: false,
+    });
+    expect(prisma.outsourcedProvider.update).toHaveBeenCalledWith({
       where: { id: provider.id },
+      data: { deletedAt: expect.any(Date), isActive: false },
       select: { id: true, name: true, isActive: true },
     });
+  });
+
+  it('returns successfully when a provider is already soft-deleted', async () => {
+    prisma.outsourcedProvider.findUnique.mockResolvedValue({
+      id: provider.id,
+      name: provider.name,
+      isActive: false,
+      deletedAt: new Date(),
+    });
+
+    await expect(
+      service.deleteOutsourcedProvider(provider.id),
+    ).resolves.toEqual({ id: provider.id, name: provider.name, isActive: false });
+    expect(prisma.maintenanceSchedule.count).not.toHaveBeenCalled();
+    expect(prisma.outsourcedProvider.update).not.toHaveBeenCalled();
   });
 });
