@@ -37,6 +37,9 @@ describe('Next maintenance cycle after approval', () => {
   beforeEach(() => {
     tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
+      notification: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       maintenanceSchedule: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest

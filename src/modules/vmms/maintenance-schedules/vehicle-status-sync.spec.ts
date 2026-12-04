@@ -14,6 +14,7 @@ describe('maintenance vehicle status synchronization', () => {
       update: jest.Mock;
     };
     maintenanceSchedule: { findFirst: jest.Mock; update: jest.Mock };
+    notification: { createMany: jest.Mock };
     $transaction: jest.Mock;
   };
   const transitions: [MaintenanceStatus, VehicleStatus, VehicleStatus][] = [
@@ -78,6 +79,9 @@ describe('maintenance vehicle status synchronization', () => {
         }),
       },
       maintenanceSchedule: { findFirst: jest.fn(), update: jest.fn() },
+      notification: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       $transaction: jest.fn(async (action) => action(prisma)),
     };
     service = new MaintenanceSchedulesService(
