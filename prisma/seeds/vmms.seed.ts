@@ -362,56 +362,67 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
   );
   const checklistItemsByType = seededChecklistItemsByType;
 
-  const demoProviderName = 'VMMS Demo Workshop';
+  const demoProviderName = 'Laguna Truck Service Center';
   const demoProviders = [
     {
       key: 'vmms-demo-workshop',
       name: demoProviderName,
       contactPerson: 'Ramon Dela Cruz',
-      phone: '+63 2 8555 0101',
+      technicianName: 'Arnel Villanueva',
+      phone: '+63 49 530 2486',
       address: '45 Service Road, Brgy. Balibago, Santa Rosa, Laguna',
     },
     {
       key: 'truck-dealer-service-center',
       name: 'South Luzon Truck Center (Casa)',
       contactPerson: 'Liza Mendoza',
-      phone: '+63 49 8555 0142',
+      technicianName: 'Mario Castillo',
+      phone: '+63 49 531 6842',
       address: 'National Highway, Brgy. Canlalay, Biñan, Laguna',
     },
     {
       key: 'engine-machine-shop',
       name: 'Precision Diesel Engine Machine Shop',
       contactPerson: 'Eduardo Reyes',
-      phone: '+63 2 8555 0216',
+      technicianName: 'Rogelio Navarro',
+      phone: '+63 2 8736 4192',
       address: '19 J.P. Rizal Street, Brgy. San Roque, Marikina City',
     },
     {
       key: 'fuel-injection-shop',
       name: 'Common Rail Fuel Injection Center',
       contactPerson: 'Maricel Santos',
-      phone: '+63 2 8555 0328',
+      technicianName: 'Danilo Ramos',
+      phone: '+63 2 8294 7315',
       address: '106 McArthur Highway, Brgy. Potrero, Malabon City',
     },
     {
       key: 'body-and-paint-shop',
       name: 'Fleetline Truck Body and Paint Shop',
       contactPerson: 'Joel Bautista',
-      phone: '+63 44 8555 0413',
+      technicianName: 'Renato Garcia',
+      phone: '+63 44 7953 1862',
       address: 'Industrial Road, Brgy. Tabang, Guiguinto, Bulacan',
     },
     {
       key: 'aircon-and-radiator-shop',
       name: 'Coolway Truck Aircon and Radiator Shop',
       contactPerson: 'Nina Garcia',
-      phone: '+63 2 8555 0527',
+      technicianName: 'Jun Villareal',
+      phone: '+63 2 8641 5729',
       address: '72 Marcos Highway, Brgy. Mayamot, Antipolo, Rizal',
     },
   ];
   const existingDemoProviders = await prisma.outsourcedProvider.findMany({
     where: {
-      OR: demoProviders.map(({ name }) => ({
-        name: { equals: name, mode: 'insensitive' as const },
-      })),
+      OR: [
+        ...demoProviders.map(({ name }) => ({
+          name: { equals: name, mode: 'insensitive' as const },
+        })),
+        ...demoProviders.map(({ key }) => ({
+          id: seedId(`outsourced-provider:${key}`),
+        })),
+      ],
     },
     orderBy: { name: 'asc' },
   });
@@ -419,6 +430,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     string,
     (typeof existingDemoProviders)[number]
   >();
+  const existingDemoProviderById = new Map(
+    existingDemoProviders.map((provider) => [provider.id, provider]),
+  );
   for (const provider of existingDemoProviders) {
     const normalizedName = provider.name.toLowerCase();
     if (existingDemoProviderByName.has(normalizedName)) {
@@ -429,16 +443,34 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     existingDemoProviderByName.set(normalizedName, provider);
   }
   for (const provider of demoProviders) {
-    const existing = existingDemoProviderByName.get(provider.name.toLowerCase());
-    if (existing && !existing.isActive) {
+    const providerId = seedId(`outsourced-provider:${provider.key}`);
+    const existingById = existingDemoProviderById.get(providerId);
+    const existingByName = existingDemoProviderByName.get(provider.name.toLowerCase());
+    const existing = existingById ?? existingByName;
+    if (existingById && existingByName && existingByName.id !== existingById.id) {
+      throw new Error(
+        `Cannot seed VMMS schedules: provider name "${provider.name}" is already used by another record.`,
+      );
+    }
+    if (existing && (!existing.isActive || existing.deletedAt)) {
       throw new Error(
         `Cannot seed VMMS schedules: provider "${provider.name}" is inactive.`,
       );
     }
-    if (!existing) {
+    if (existingById) {
+      await prisma.outsourcedProvider.update({
+        where: { id: providerId },
+        data: {
+          name: provider.name,
+          contactPerson: provider.contactPerson,
+          phone: provider.phone,
+          address: provider.address,
+        },
+      });
+    } else if (!existingByName) {
       await prisma.outsourcedProvider.create({
         data: {
-          id: seedId(`outsourced-provider:${provider.key}`),
+          id: providerId,
           name: provider.name,
           contactPerson: provider.contactPerson,
           phone: provider.phone,
@@ -466,6 +498,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     timeDueInDays?: number;
     maintenanceClass?: 'REPAIR' | 'PREVENTIVE';
     progressState?: 'IN_PROGRESS' | 'SUBMITTED';
+    progressItemsCompleted?: number;
     overdueFromStatus?: MaintenanceStatus;
     partsCost?: number;
     laborCost?: number;
@@ -678,6 +711,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       accountType: AccountType.OUTSOURCED,
       triggerType: MaintenanceTriggerType.MANUAL,
       progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 2,
       outsourcedProvider: 'Common Rail Fuel Injection Center',
     },
     {
@@ -734,6 +768,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalType: MaintenanceIntervalType.MONTHLY,
       timeDueInDays: 10,
       progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 3,
     },
     {
       identity: 'wob-brake-inspection-odometer-overdue',
@@ -749,6 +784,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       bufferDistanceKm: 500,
       dueOffsetKm: -750,
       progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 2,
       overdueFromStatus: MaintenanceStatus.IN_PROGRESS,
     },
     {
@@ -803,8 +839,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalType: MaintenanceIntervalType.QUARTERLY,
       timeDueInDays: -7,
       progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 3,
       overdueFromStatus: MaintenanceStatus.IN_PROGRESS,
-    outsourcedProvider: 'VMMS Demo Workshop',
+      outsourcedProvider: demoProviderName,
     },
     {
       identity: 'nre-brake-inspection-upcoming',
@@ -819,7 +856,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 18000,
       bufferDistanceKm: 800,
       dueOffsetKm: 4000,
-    outsourcedProvider: 'South Luzon Truck Center (Casa)',
+      outsourcedProvider: 'South Luzon Truck Center (Casa)',
     },
     {
       identity: 'pxw-general-inspection-cancelled',
@@ -833,6 +870,245 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.MANUAL,
     },
   ];
+
+  const additionalActiveWorkOrders: SeedScheduleFixture[] = [
+    {
+      identity: 'active-oil-change-ncx',
+      vehiclePlate: 'NCX 3359',
+      title: 'Oil Change',
+      status: MaintenanceStatus.IN_PROGRESS,
+      priority: MaintenancePriority.MEDIUM,
+      createdDaysAgo: 4,
+      mechanicIndex: 5,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 5000,
+      bufferDistanceKm: 500,
+      dueOffsetKm: 1800,
+      progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 2,
+    },
+    {
+      identity: 'active-cooling-service-nfh',
+      vehiclePlate: 'NFH 8814',
+      title: 'Cooling System and Aircon Service',
+      status: MaintenanceStatus.IN_PROGRESS,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 7,
+      mechanicIndex: 6,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.TIME,
+      intervalType: MaintenanceIntervalType.QUARTERLY,
+      timeDueInDays: 12,
+      progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 3,
+    },
+    {
+      identity: 'active-fuel-injection-ngt',
+      vehiclePlate: 'NGT 2731',
+      title: 'Fuel Injection Service',
+      status: MaintenanceStatus.IN_PROGRESS,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 3,
+      mechanicIndex: 7,
+      accountType: AccountType.OUTSOURCED,
+      triggerType: MaintenanceTriggerType.MANUAL,
+      progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 2,
+      outsourcedProvider: 'Common Rail Fuel Injection Center',
+    },
+    {
+      identity: 'active-brake-inspection-nja',
+      vehiclePlate: 'NJA 9468',
+      title: 'Brake Inspection',
+      status: MaintenanceStatus.IN_PROGRESS,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 6,
+      mechanicIndex: 8,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 10000,
+      bufferDistanceKm: 750,
+      dueOffsetKm: 900,
+      progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 3,
+    },
+    {
+      identity: 'active-general-inspection-nkp',
+      vehiclePlate: 'NKP 4027',
+      title: 'General Inspection',
+      status: MaintenanceStatus.IN_PROGRESS,
+      priority: MaintenancePriority.MEDIUM,
+      createdDaysAgo: 2,
+      mechanicIndex: 9,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.TIME,
+      intervalType: MaintenanceIntervalType.SEMI_ANNUALLY,
+      timeDueInDays: 18,
+      progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 2,
+    },
+    {
+      identity: 'active-tire-rotation-nhc',
+      vehiclePlate: 'NHC 8820',
+      title: 'Tire Rotation',
+      status: MaintenanceStatus.IN_PROGRESS,
+      priority: MaintenancePriority.LOW,
+      createdDaysAgo: 5,
+      mechanicIndex: 10,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 8000,
+      bufferDistanceKm: 500,
+      dueOffsetKm: 1200,
+      progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 2,
+    },
+    {
+      identity: 'due-oil-change-ncl',
+      vehiclePlate: 'NCL 7084',
+      title: 'Oil Change',
+      status: MaintenanceStatus.DUE,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 2,
+      mechanicIndex: 11,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 5000,
+      bufferDistanceKm: 500,
+      dueOffsetKm: 0,
+    },
+    {
+      identity: 'due-brake-inspection-nie',
+      vehiclePlate: 'NIE 4482',
+      title: 'Brake Inspection',
+      status: MaintenanceStatus.DUE,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 3,
+      mechanicIndex: 12,
+      accountType: AccountType.OUTSOURCED,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 12000,
+      bufferDistanceKm: 800,
+      dueOffsetKm: 0,
+      outsourcedProvider: 'South Luzon Truck Center (Casa)',
+    },
+    {
+      identity: 'due-tire-rotation-nms',
+      vehiclePlate: 'NMS 3384',
+      title: 'Tire Rotation',
+      status: MaintenanceStatus.DUE,
+      priority: MaintenancePriority.MEDIUM,
+      createdDaysAgo: 1,
+      mechanicIndex: 13,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 8000,
+      bufferDistanceKm: 500,
+      dueOffsetKm: 0,
+    },
+    {
+      identity: 'overdue-oil-change-npw',
+      vehiclePlate: 'NPW 5213',
+      title: 'Oil Change',
+      status: MaintenanceStatus.OVERDUE,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 15,
+      mechanicIndex: 14,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 5000,
+      bufferDistanceKm: 500,
+      dueOffsetKm: -900,
+      progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 2,
+      overdueFromStatus: MaintenanceStatus.IN_PROGRESS,
+    },
+    {
+      identity: 'overdue-brake-inspection-nqz',
+      vehiclePlate: 'NQZ 8045',
+      title: 'Brake Inspection',
+      status: MaintenanceStatus.OVERDUE,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 18,
+      mechanicIndex: 15,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 12000,
+      bufferDistanceKm: 800,
+      dueOffsetKm: -650,
+      progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 3,
+      overdueFromStatus: MaintenanceStatus.IN_PROGRESS,
+    },
+    {
+      identity: 'overdue-body-repair-npc',
+      vehiclePlate: 'NPC 5967',
+      title: 'Body and Paint Repair',
+      status: MaintenanceStatus.IN_PROGRESS,
+      priority: MaintenancePriority.MEDIUM,
+      createdDaysAgo: 12,
+      mechanicIndex: 4,
+      accountType: AccountType.OUTSOURCED,
+      triggerType: MaintenanceTriggerType.MANUAL,
+      progressState: 'IN_PROGRESS',
+      progressItemsCompleted: 2,
+      outsourcedProvider: 'Fleetline Truck Body and Paint Shop',
+    },
+  ];
+  scheduleFixtures.push(...additionalActiveWorkOrders);
+
+  const vehiclesWithEngineTuneupHistory = new Set(
+    scheduleFixtures
+      .filter(
+        (fixture) =>
+          fixture.title === 'Engine Tune-up' &&
+          fixture.status === MaintenanceStatus.COMPLETED,
+      )
+      .map((fixture) => fixture.vehiclePlate),
+  );
+  for (const [index, truck] of demoFleet.entries()) {
+    if (vehiclesWithEngineTuneupHistory.has(truck.plateNumber)) continue;
+
+    const serviceParts = [
+      {
+        checklistItem: 'Inspect diesel fuel filters and water separator',
+        partsUsed: 'Primary and secondary diesel fuel filters',
+        quantity: 1,
+        materialCost: 2850,
+      },
+      {
+        checklistItem: 'Replace engine air filter if restricted',
+        partsUsed: 'Heavy-duty engine air filter',
+        quantity: 1,
+        materialCost: 1950,
+      },
+      {
+        checklistItem: 'Test and service diesel injectors',
+        partsUsed: 'Injector return-line seal set',
+        quantity: 1,
+        materialCost: 4800,
+      },
+    ][index % 3];
+
+    scheduleFixtures.push({
+      identity: `engine-tuneup-history:${truck.plateNumber}`,
+      vehiclePlate: truck.plateNumber,
+      title: 'Engine Tune-up',
+      status: MaintenanceStatus.COMPLETED,
+      priority: MaintenancePriority.MEDIUM,
+      createdDaysAgo: 155 + ((index * 17) % 86),
+      mechanicIndex: (index * 3 + 5) % mechanics.length,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 15000,
+      bufferDistanceKm: 1200,
+      maintenanceClass: 'PREVENTIVE',
+      partsCost: serviceParts.materialCost,
+      laborCost: 850 + (index % 5) * 100,
+      parts: [serviceParts],
+    });
+  }
 
   const dayMilliseconds = 24 * 60 * 60 * 1000;
   const fixtureDate = (daysFromAnchor: number) =>
@@ -924,9 +1200,67 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         accountType: AccountType.IN_HOUSE,
         triggerType: MaintenanceTriggerType.MANUAL,
         progressState: 'IN_PROGRESS',
+        progressItemsCompleted: 1,
       });
     }
   }
+
+  const inspectionObservations: Record<string, string> = {
+    'Drain old engine oil': 'Oil drained at service bay; no metallic debris observed.',
+    'Replace oil filter': 'Filter sealing surface cleaned and new filter seated securely.',
+    'Fill with new engine oil': 'Oil level verified at the upper dipstick mark.',
+    'Check for oil leaks': 'No seepage observed after the engine reached operating temperature.',
+    'Reset maintenance light': 'Service interval reset and warning light cleared.',
+    'Check brake pad thickness': 'Pad thickness measured on each axle; condition recorded for the service decision.',
+    'Inspect brake rotors for wear': 'Rotor faces show no cracks or abnormal scoring.',
+    'Check brake fluid level and condition': 'Fluid level is within range; no visible contamination.',
+    'Inspect brake lines for leaks': 'No leaks observed at lines, hoses, or fittings.',
+    'Test brake pedal feel': 'Pedal feel firm with no abnormal travel.',
+    'Check tire pressure on all tires': 'Cold tire pressures checked against the vehicle placard.',
+    'Inspect tire tread depth': 'Tread depth is serviceable with no cuts or bulges found.',
+    'Rotate tires according to pattern': 'Tires rotated according to the fleet rotation pattern.',
+    'Torque lug nuts to specification': 'Wheel fasteners checked to the manufacturer specification.',
+    'Check alignment if irregular wear found': 'No irregular wear found; alignment service not required.',
+    'Inspect diesel fuel filters and water separator': 'Fuel filters and separator checked; no water contamination found.',
+    'Test and service diesel injectors': 'Injector balance checked; idle remains stable after service.',
+    'Replace engine air filter if restricted': 'Air filter restriction checked and intake housing secured.',
+    'Check turbocharger and intake connections': 'Intake clamps secure with no visible boost leaks.',
+    'Record engine fault codes and idle condition': 'No active fault codes; idle stable at operating temperature.',
+    'Check all fluid levels': 'Engine oil, coolant, brake, and washer fluid levels verified.',
+    'Inspect belts and hoses': 'Belts and hoses show no cracking, swelling, or fluid seepage.',
+    'Test battery and charging system': 'Battery and charging output within normal operating range.',
+    'Check exterior and interior lights': 'All inspected lamps and indicators operational.',
+    'Inspect wiper blades': 'Wiper blades clear the windshield without streaking.',
+    'Test injection pump pressure and timing': 'Pump timing and delivery checked against service specifications.',
+    'Bench-test injectors and record results': 'Injector test results recorded; spray pattern even.',
+    'Replace fuel filters and injector seals as needed': 'Fuel filter and injector seal condition checked for leaks.',
+    'Inspect fuel lines for leaks': 'Fuel lines and connections dry at idle and under load.',
+    'Verify engine start and idle after service': 'Engine starts promptly and holds a steady idle.',
+    'Inspect damaged panels and cab mounts': 'Panel and cab mount inspection completed; no loose mounts found.',
+    'Straighten or replace damaged body panels': 'Panel fit checked; repaired edges align with adjacent panels.',
+    'Prepare, prime, and refinish repaired panels': 'Refinish coverage even with no exposed primer at panel edges.',
+    'Verify lamps, reflectors, and safety markings': 'Safety markings, lamps, and reflectors visible and secure.',
+    'Inspect finish and repair workmanship': 'Finish inspected for runs, bare spots, and loose trim.',
+    'Pressure-test radiator and cooling system': 'Cooling system held pressure with no visible loss.',
+    'Inspect radiator core, cap, hoses, and clamps': 'Radiator core clear; cap, hoses, and clamps secure.',
+    'Flush system and refill with correct coolant': 'System refilled with the specified coolant mixture.',
+    'Inspect compressor, condenser, belt, and fan': 'Air-conditioning drive components secure with no abnormal noise.',
+    'Verify operating temperature and cabin vent output': 'Operating temperature stable; cabin vent output checked.',
+  };
+  const inspectionObservation = (itemText: string) =>
+    inspectionObservations[itemText] ?? `${itemText} checked; no service issue found.`;
+  const maintenanceRemarksByTitle: Record<string, string> = {
+    'Oil Change': 'Engine oil and filter replaced; level checked and no leaks found after warm-up.',
+    'Brake Inspection': 'Brake pads, rotors, hydraulic lines, and pedal response inspected; service work verified.',
+    'Tire Rotation': 'Tires inspected and rotated; pressures and wheel fasteners checked.',
+    'Engine Tune-up': 'Fuel and intake systems serviced; engine fault scan and idle checked after work.',
+    'General Inspection': 'Scheduled vehicle inspection completed; fluids, safety equipment, lights, and belts checked.',
+    'Fuel Injection Service': 'Fuel delivery components serviced; connections checked and engine idle verified.',
+    'Body and Paint Repair': 'Panel repair and refinishing completed; fit, finish, lamps, and safety markings inspected.',
+    'Cooling System and Aircon Service': 'Cooling and air-conditioning systems serviced; pressure and operating temperature checked.',
+  };
+  const maintenanceRemarksFor = (title: string) =>
+    maintenanceRemarksByTitle[title] ?? `${title} completed; post-service inspection passed.`;
 
   const maintenanceSchedulesData = scheduleFixtures.map((fixture) => {
     const vehicle = vehicles.find(
@@ -1059,15 +1393,19 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         `Seeded parts for "${fixture.identity}" must use distinct checklist items.`,
       );
     }
-    const executionItems = checklistItems.map((item) => {
+    const executionItems = checklistItems.map((item, index) => {
       const part = partsByChecklistItem.get(item.text);
+      const completed =
+        checklistComplete || index < (fixture.progressItemsCompleted ?? 0);
       return {
         id: item.id,
         label: item.text,
-        status: part ? 'changed' : checklistComplete ? 'checked' : 'pending',
+        status: part ? 'changed' : completed ? 'checked' : 'pending',
         note: part
-          ? `Replaced ${part.partsUsed} during synthetic service.`
-          : `Synthetic ${fixture.title.toLowerCase()} check recorded.`,
+          ? `Installed ${part.quantity} ${part.partsUsed}; fitment checked after installation.`
+          : completed
+            ? inspectionObservation(item.text)
+            : '',
         ...(part
           ? {
               partsUsed: part.partsUsed,
@@ -1099,19 +1437,19 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const workOrderProgress = hasWorkProgress
       ? {
           chiefMechanic: chiefMechanic.name,
-          inspectionItems: checklistItems.map((item) => {
-            const completed = checklistComplete;
+          inspectionItems: checklistItems.map((item, index) => {
+            const completed =
+              checklistComplete || index < (fixture.progressItemsCompleted ?? 0);
+            const note = inspectionObservation(item.text);
             return {
               id: item.id,
               label: item.text,
               completed,
               status: completed ? 'pass' : 'pending',
-              note: completed
-                ? `Synthetic ${fixture.title.toLowerCase()} check recorded.`
-                : '',
+              note: completed ? note : '',
               ...(completed
                 ? {
-                    notes: `Synthetic ${fixture.title.toLowerCase()} check recorded.`,
+                    notes: note,
                     selectedOption: 'yes',
                   }
                 : {}),
@@ -1122,13 +1460,15 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
           ...(fixture.overdueFromStatus
             ? { overdueFromStatus: fixture.overdueFromStatus }
             : {}),
-          ...(fixture.status === MaintenanceStatus.DONE
+          ...(checklistComplete
             ? {
                 maintenanceClass: fixture.maintenanceClass ?? 'PREVENTIVE',
-                maintenanceRemarks: `Synthetic work submitted for ${fixture.title}.`,
+                maintenanceRemarks: maintenanceRemarksFor(fixture.title),
                 serviceOdometerReading: odometerReading,
                 workCompletedAt: createdAt.toISOString(),
-                laborCost: fixture.laborCost ?? 0,
+                ...(fixture.status === MaintenanceStatus.DONE
+                  ? { laborCost: fixture.laborCost ?? 0 }
+                  : {}),
               }
             : {}),
         }
@@ -1139,9 +1479,12 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         `Completed schedule "${fixture.identity}" needs a maintenance classification.`,
       );
     }
+    const outsourcedProvider = demoProviders.find(
+      ({ name }) => name === (fixture.outsourcedProvider ?? demoProviderName),
+    );
     const assignedMechanic =
       fixture.accountType === AccountType.OUTSOURCED
-        ? 'External workshop technician'
+        ? outsourcedProvider?.technicianName
         : mechanic?.name;
     if (!assignedMechanic) {
       throw new Error(
@@ -1501,7 +1844,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
                     schedule.workOrderProgress as
                       Record<string, unknown> | undefined
                   )?.maintenanceRemarks ??
-                  `Sample maintenance record: ${schedule.title} service completed.`,
+                  maintenanceRemarksFor(schedule.title),
                 serviceOdometerReading: schedule.odometerReading,
                 workCompletedAt:
                   (

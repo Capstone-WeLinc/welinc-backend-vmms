@@ -175,6 +175,8 @@ export class VehiclesService {
       capacity: vehicle.capacity,
       status: vehicle.status,
       odometer: vehicle.odometer,
+      createdAt: vehicle.createdAt,
+      updatedAt: vehicle.updatedAt,
       garageId: vehicle.garageId,
       garageName: vehicle.garage?.name ?? null,
       lastMaintenanceDate:

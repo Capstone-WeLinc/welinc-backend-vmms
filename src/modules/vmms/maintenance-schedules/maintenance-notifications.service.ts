@@ -71,7 +71,9 @@ export class MaintenanceNotificationsService {
     }
   }
 
-  @Cron('0 7 * * *', { timeZone: 'Asia/Manila', waitForCompletion: true })
+  // Check threshold escalations frequently so newly urgent items do not sit
+  // until the next daily report run. Stable dedupe keys make retries safe.
+  @Cron('*/1 * * * *', { timeZone: 'Asia/Manila', waitForCompletion: true })
   async evaluateOverdueEscalations() {
     try {
       const evaluationTime = Date.now();
@@ -97,7 +99,7 @@ export class MaintenanceNotificationsService {
         },
         {
           days: 7,
-          roles: ['ADMIN', 'OPERATIONS', 'CHIEF_MECHANIC'],
+          roles: ['ADMIN', 'OPERATIONS', 'CHIEF_MECHANIC', 'MECHANIC'],
           title: 'Critical maintenance escalation',
           critical: true,
         },
@@ -139,7 +141,7 @@ export class MaintenanceNotificationsService {
               maintenanceScheduleId: schedule.id,
               title: stage.title,
               message: `${stage.critical ? 'Critical: ' : ''}${workOrder} is ${daysOverdue} day(s) overdue. The work-order status remains ${schedule.status}.`,
-              type: 'warning',
+              type: stage.critical ? 'critical' : 'warning',
               category: 'MAINTENANCE',
               actionType: 'MAINTENANCE_SCHEDULE',
               actionTargetId: schedule.id,

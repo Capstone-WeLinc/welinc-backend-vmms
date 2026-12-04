@@ -23,6 +23,8 @@ describe('MaintenanceSchedulesService', () => {
   });
 
   it('normalizes maintenance costs to numbers for API responses', async () => {
+    const completedAt = new Date('2026-12-04T10:15:00.000Z');
+    const updatedAt = new Date('2026-12-04T11:30:00.000Z');
     prisma.maintenanceSchedule.findMany.mockResolvedValue([
       {
         id: 'schedule-1',
@@ -31,6 +33,8 @@ describe('MaintenanceSchedulesService', () => {
         title: 'Oil Change',
         status: 'PENDING',
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        completedAt,
+        updatedAt,
         assignedMechanic: 'Mechanic One',
         accountType: null,
         checklistTemplateId: null,
@@ -70,6 +74,8 @@ describe('MaintenanceSchedulesService', () => {
     expect(result[0].laborCost).toBe(45.25);
     expect(result[0].totalCost).toBe(170.75);
     expect(result[0].workOrderNumber).toBe('WO-20261001-000042');
+    expect(result[0].completedAt).toBe(completedAt);
+    expect(result[0].updatedAt).toBe(updatedAt);
   });
 
   it('includes individual maintenance costs for Chiefs and omits them for Mechanics', async () => {

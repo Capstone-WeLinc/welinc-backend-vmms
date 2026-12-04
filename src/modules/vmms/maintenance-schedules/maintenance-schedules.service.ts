@@ -75,6 +75,13 @@ type WorkOrderUploadFile = {
   buffer: Buffer;
 };
 
+type ScheduleInboxNotification = {
+  title: string;
+  message: string;
+  type: 'info' | 'warning' | 'critical';
+  dedupeKeyPrefix: string;
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -173,6 +180,66 @@ export class MaintenanceSchedulesService {
         'Only a VMMS Admin can review extension requests.',
       );
     }
+  }
+
+  private async notifyScheduleUser(
+    tx: Prisma.TransactionClient,
+    userId: string | null | undefined,
+    scheduleId: string,
+    notification: ScheduleInboxNotification,
+  ) {
+    if (!userId) return;
+    await tx.notification.createMany({
+      data: [
+        {
+          userId,
+          title: notification.title,
+          message: notification.message,
+          type: notification.type,
+          category: 'MAINTENANCE',
+          actionType: 'MAINTENANCE_SCHEDULE',
+          actionTargetId: scheduleId,
+          dedupeKey: `${notification.dedupeKeyPrefix}:${userId}`,
+        },
+      ],
+      skipDuplicates: true,
+    });
+  }
+
+  private async notifyScheduleRoles(
+    tx: Prisma.TransactionClient,
+    roles: readonly string[],
+    scheduleId: string,
+    notification: ScheduleInboxNotification,
+  ) {
+    const people = await tx.vmmsPerson.findMany({
+      where: {
+        isActive: true,
+        deleted: false,
+        erased: false,
+        roles: { hasSome: [...roles] },
+      },
+      select: { authUserId: true, roles: true, temporaryRoles: true },
+    });
+    const recipients = people.filter((person) =>
+      person.roles.some(
+        (role) => roles.includes(role) && !person.temporaryRoles.includes(role),
+      ),
+    );
+    if (!recipients.length) return;
+    await tx.notification.createMany({
+      data: recipients.map((person) => ({
+        userId: person.authUserId,
+        title: notification.title,
+        message: notification.message,
+        type: notification.type,
+        category: 'MAINTENANCE',
+        actionType: 'MAINTENANCE_SCHEDULE',
+        actionTargetId: scheduleId,
+        dedupeKey: `${notification.dedupeKeyPrefix}:${person.authUserId}`,
+      })),
+      skipDuplicates: true,
+    });
   }
 
   private isExtensionEligible(
@@ -713,6 +780,8 @@ export class MaintenanceSchedulesService {
           dueDate: canonical.dueDate,
           dueOdometer: canonical.dueOdometer,
           date: this.formatDateOnly(schedule.createdAt),
+          completedAt: schedule.completedAt,
+          updatedAt: schedule.updatedAt,
           startDate: this.formatDateOnly(schedule.startDate),
           targetDueDate: this.formatDateOnly(schedule.targetDueDate),
           assignedMechanic: schedule.assignedMechanic,
@@ -766,6 +835,8 @@ export class MaintenanceSchedulesService {
         title: string | null;
         status: string | null;
         created_at: Date | string | null;
+        completed_at?: Date | string | null;
+        updated_at?: Date | string | null;
         start_date?: Date | string | null;
         target_due_date?: Date | string | null;
         scheduled_date?: Date | string | null;
@@ -807,7 +878,7 @@ export class MaintenanceSchedulesService {
         ? 'WHERE deleted_at IS NULL'
         : '';
       const rows = await this.prisma.$queryRawUnsafe<RawScheduleRow[]>(
-        `SELECT id, ${optionalColumn('work_order_number')} AS work_order_number, ${optionalColumn('log_number')} AS log_number, ${optionalColumn('vehicle_id')} AS vehicleId, title, status, ${optionalColumn('priority')} AS priority, ${optionalColumn('created_at')} AS created_at, ${optionalColumn('start_date')} AS start_date, ${optionalColumn('target_due_date')} AS target_due_date, ${optionalColumn('scheduled_date')} AS scheduled_date, assigned_mechanic, ${optionalColumn('chief_mechanic_id')} AS chief_mechanic_id, ${optionalColumn('chief_mechanic')} AS chief_mechanic, account_type, ${optionalColumn('outsourced_provider')} AS outsourced_provider, checklist_template_id, ${optionalColumn('garage_id')} AS garage_id, odometer_reading, trigger_type, ${optionalColumn('interval_km')} AS interval_km, ${optionalColumn('buffer_distance_km')} AS buffer_distance_km, ${optionalColumn('starting_reference_reading_km')} AS starting_reference_reading_km, ${optionalColumn('interval_type')} AS interval_type, ${optionalColumn('time_interval_value')} AS time_interval_value, ${optionalColumn('time_interval_unit')} AS time_interval_unit, ${optionalColumn('start_reference_date')} AS start_reference_date, ${optionalColumn('previous_schedule_id')} AS previous_schedule_id, ${optionalColumn('work_order_progress')} AS work_order_progress, ${optionalColumn('approval_status')} AS approval_status, ${optionalColumn('parts_cost')} AS parts_cost, ${optionalColumn('labor_cost')} AS labor_cost, ${optionalColumn('total_cost')} AS total_cost FROM maintenance_schedules ${whereClause} ORDER BY ${dateOrder} DESC`,
+        `SELECT id, ${optionalColumn('work_order_number')} AS work_order_number, ${optionalColumn('log_number')} AS log_number, ${optionalColumn('vehicle_id')} AS vehicleId, title, status, ${optionalColumn('priority')} AS priority, ${optionalColumn('created_at')} AS created_at, ${optionalColumn('completed_at')} AS completed_at, ${optionalColumn('updated_at')} AS updated_at, ${optionalColumn('start_date')} AS start_date, ${optionalColumn('target_due_date')} AS target_due_date, ${optionalColumn('scheduled_date')} AS scheduled_date, assigned_mechanic, ${optionalColumn('chief_mechanic_id')} AS chief_mechanic_id, ${optionalColumn('chief_mechanic')} AS chief_mechanic, account_type, ${optionalColumn('outsourced_provider')} AS outsourced_provider, checklist_template_id, ${optionalColumn('garage_id')} AS garage_id, odometer_reading, trigger_type, ${optionalColumn('interval_km')} AS interval_km, ${optionalColumn('buffer_distance_km')} AS buffer_distance_km, ${optionalColumn('starting_reference_reading_km')} AS starting_reference_reading_km, ${optionalColumn('interval_type')} AS interval_type, ${optionalColumn('time_interval_value')} AS time_interval_value, ${optionalColumn('time_interval_unit')} AS time_interval_unit, ${optionalColumn('start_reference_date')} AS start_reference_date, ${optionalColumn('previous_schedule_id')} AS previous_schedule_id, ${optionalColumn('work_order_progress')} AS work_order_progress, ${optionalColumn('approval_status')} AS approval_status, ${optionalColumn('parts_cost')} AS parts_cost, ${optionalColumn('labor_cost')} AS labor_cost, ${optionalColumn('total_cost')} AS total_cost FROM maintenance_schedules ${whereClause} ORDER BY ${dateOrder} DESC`,
       );
       const checklistItemsByTemplateId = new Map<
         string,
@@ -871,6 +942,8 @@ export class MaintenanceSchedulesService {
           computedStatus: canonical.computedStatus,
           priority: r.priority ?? MaintenancePriority.MEDIUM,
           date: this.formatDateOnly(r.created_at ?? r.scheduled_date ?? null),
+          completedAt: r.completed_at ?? null,
+          updatedAt: r.updated_at ?? r.created_at ?? null,
           startDate: this.formatDateOnly(r.start_date ?? null),
           targetDueDate: this.formatDateOnly(r.target_due_date ?? null),
           dueDate: canonical.dueDate,
@@ -936,14 +1009,20 @@ export class MaintenanceSchedulesService {
       );
     const startDate = validateStartDate(data.startDate);
     const time = validateTimeSchedule(data);
+    const triggerType = data.triggerType ?? null;
     const targetDueDate =
-      validateTargetDueDate(data.targetDueDate, startDate) ??
-      (time.startReferenceDate && getTimeInterval(time)
-        ? addTimeInterval(time.startReferenceDate, getTimeInterval(time)!)
-        : null);
-    if (!targetDueDate)
+      triggerType === MaintenanceTriggerType.ODOMETER
+        ? null
+        : validateTargetDueDate(data.targetDueDate, startDate) ??
+          (time.startReferenceDate && getTimeInterval(time)
+            ? addTimeInterval(time.startReferenceDate, getTimeInterval(time)!)
+            : null);
+    if (
+      !targetDueDate &&
+      triggerType !== MaintenanceTriggerType.ODOMETER
+    )
       throw new BadRequestException(
-        'A target due date is required for every maintenance schedule.',
+        'A target due date is required for time-based maintenance schedules.',
       );
     await this.assertNoPendingDuplicate(this.prisma, data);
     const checklist = await this.resolveChecklistTemplate(this.prisma, data);
@@ -1103,18 +1182,24 @@ export class MaintenanceSchedulesService {
           );
         const startDate = validateStartDate(data.startDate, previous.startDate);
         const time = validateTimeSchedule(data, previous);
+        const triggerType = data.triggerType ?? previous.triggerType;
         const targetDueDate =
-          validateTargetDueDate(
-            data.targetDueDate,
-            startDate,
-            previous.targetDueDate,
-          ) ??
-          (time.startReferenceDate && getTimeInterval(time)
-            ? addTimeInterval(time.startReferenceDate, getTimeInterval(time)!)
-            : null);
-        if (!targetDueDate)
+          triggerType === MaintenanceTriggerType.ODOMETER
+            ? null
+            : validateTargetDueDate(
+                data.targetDueDate,
+                startDate,
+                previous.targetDueDate,
+              ) ??
+              (time.startReferenceDate && getTimeInterval(time)
+                ? addTimeInterval(time.startReferenceDate, getTimeInterval(time)!)
+                : null);
+        if (
+          !targetDueDate &&
+          triggerType !== MaintenanceTriggerType.ODOMETER
+        )
           throw new BadRequestException(
-            'A target due date is required for every maintenance schedule.',
+            'A target due date is required for time-based maintenance schedules.',
           );
         if (
           ['IN_PROGRESS', 'DONE'].includes(previous.status) &&
@@ -1358,6 +1443,12 @@ export class MaintenanceSchedulesService {
             reason,
             recordedAt: request.createdAt,
           },
+        });
+        await this.notifyScheduleRoles(tx, ['ADMIN'], schedule.id, {
+          title: 'Schedule extension requested',
+          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name.trim()} requested a new due date of ${this.formatDateOnly(requestedDueDate)}. Reason: ${reason}`,
+          type: 'info',
+          dedupeKeyPrefix: `maintenance-extension:${request.id}:requested`,
         });
 
         return {
@@ -1670,6 +1761,18 @@ export class MaintenanceSchedulesService {
           recordedAt: now,
         },
       });
+      await this.notifyScheduleUser(tx, request.actorId, id, {
+        title:
+          decision === 'APPROVE'
+            ? 'Schedule extension approved'
+            : 'Schedule extension rejected',
+        message:
+          decision === 'APPROVE'
+            ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your requested due date of ${this.formatDateOnly(request.requestedDueDate)} was approved.`
+            : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule extension was rejected. Reason: ${reason}`,
+        type: decision === 'APPROVE' ? 'info' : 'warning',
+        dedupeKeyPrefix: `maintenance-extension:${request.id}:${decision.toLowerCase()}`,
+      });
 
       return {
         id: request.id,
@@ -1773,7 +1876,7 @@ export class MaintenanceSchedulesService {
             'A cancellation request is already awaiting Admin review.',
           );
 
-        await tx.maintenanceScheduleCancellation.create({
+        const request = await tx.maintenanceScheduleCancellation.create({
           data: {
             scheduleId: id,
             actorId: actor.sub,
@@ -1783,6 +1886,12 @@ export class MaintenanceSchedulesService {
             previousStatus: schedule.status,
             reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
           },
+        });
+        await this.notifyScheduleRoles(tx, ['ADMIN'], id, {
+          title: 'Schedule cancellation requested',
+          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested cancellation. Reason: ${reason.trim()}`,
+          type: 'warning',
+          dedupeKeyPrefix: `maintenance-cancellation:${request.id}:requested`,
         });
         return {
           id,
@@ -1851,7 +1960,7 @@ export class MaintenanceSchedulesService {
           scheduleId: id,
           reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
         },
-        select: { id: true },
+        select: { id: true, actorId: true },
       });
       if (!request)
         throw new NotFoundException('Pending cancellation request not found.');
@@ -1933,6 +2042,17 @@ export class MaintenanceSchedulesService {
         throw new ConflictException(
           'This cancellation request has already been reviewed.',
         );
+
+      await this.notifyScheduleUser(tx, request.actorId, id, {
+        title: isMaintenanceLogVoid
+          ? `Maintenance log void ${decision === 'APPROVE' ? 'approved' : 'rejected'}`
+          : `Schedule cancellation ${decision === 'APPROVE' ? 'approved' : 'rejected'}`,
+        message: isMaintenanceLogVoid
+          ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your maintenance-log void request was ${decision.toLowerCase()}${decision === 'REJECT' ? `. Reason: ${(reason as string).trim()}` : '.'}`
+          : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule cancellation request was ${decision.toLowerCase()}${decision === 'REJECT' ? `. Reason: ${(reason as string).trim()}` : '.'}`,
+        type: decision === 'APPROVE' ? 'info' : 'warning',
+        dedupeKeyPrefix: `maintenance-cancellation:${request.id}:${decision.toLowerCase()}`,
+      });
 
       return {
         id,
@@ -2102,6 +2222,12 @@ export class MaintenanceSchedulesService {
           reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
         },
       });
+      await this.notifyScheduleRoles(tx, ['ADMIN'], id, {
+        title: 'Maintenance log unlock requested',
+        message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested permission to edit the closed log. Reason: ${reason.trim()}`,
+        type: 'warning',
+        dedupeKeyPrefix: `maintenance-log-unlock:${unlock.id}:requested`,
+      });
       return {
         id: unlock.id,
         scheduleId: unlock.scheduleId,
@@ -2191,6 +2317,15 @@ export class MaintenanceSchedulesService {
         throw new ConflictException(
           'This unlock request has already been reviewed.',
         );
+      await this.notifyScheduleUser(tx, pending.actorId, id, {
+        title: `Maintenance log unlock ${decision === 'APPROVE' ? 'approved' : 'rejected'}`,
+        message:
+          decision === 'APPROVE'
+            ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your log-edit request was approved. The unlock is available for 15 minutes.`
+            : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your log-edit request was rejected. Reason: ${(reason as string).trim()}`,
+        type: decision === 'APPROVE' ? 'info' : 'warning',
+        dedupeKeyPrefix: `maintenance-log-unlock:${pending.id}:${decision.toLowerCase()}`,
+      });
       return {
         id: requestId,
         scheduleId: id,
@@ -2517,7 +2652,12 @@ export class MaintenanceSchedulesService {
           where: {
             checklistTemplateId: accessible.checklistTemplateId,
           },
-          select: { id: true, text: true, requiresNote: true, requiresPhoto: true },
+          select: {
+            id: true,
+            text: true,
+            requiresNote: true,
+            requiresPhoto: true,
+          },
           orderBy: { order: 'asc' },
         })
       : undefined;
@@ -2761,6 +2901,51 @@ export class MaintenanceSchedulesService {
           },
           data: payload,
         });
+        const workOrder = updated.workOrderNumber || updated.title;
+        if (action === 'SUBMIT') {
+          await this.notifyScheduleUser(
+            tx,
+            updated.chiefMechanicId,
+            updated.id,
+            {
+              title: 'Work order awaiting review',
+              message: `${workOrder} (${updated.vehicleId}) was submitted by ${updated.assignedMechanic} and is ready for Chief Mechanic inspection.`,
+              type: 'info',
+              dedupeKeyPrefix: `work-order-submission:${updated.id}:${updated.updatedAt.getTime()}`,
+            },
+          );
+        } else if (
+          action === 'APPROVE' ||
+          action === 'REJECT' ||
+          action === 'REPAIR'
+        ) {
+          const decisionLabel =
+            action === 'APPROVE'
+              ? 'approved'
+              : action === 'REJECT'
+                ? 'returned for correction'
+                : 'transferred for repair';
+          const inspectorRemarks =
+            typeof progressRecord.inspectorRemarks === 'string'
+              ? progressRecord.inspectorRemarks.trim()
+              : '';
+          await this.notifyScheduleUser(
+            tx,
+            updated.assignedMechanicId,
+            updated.id,
+            {
+              title:
+                action === 'APPROVE'
+                  ? 'Work order approved'
+                  : action === 'REJECT'
+                    ? 'Work order returned for correction'
+                    : 'Work order transferred for repair',
+              message: `${workOrder} (${updated.vehicleId}) was ${decisionLabel} by the Chief Mechanic.${inspectorRemarks ? ` Remarks: ${inspectorRemarks}` : ''}`,
+              type: action === 'APPROVE' ? 'info' : 'warning',
+              dedupeKeyPrefix: `work-order-review:${updated.id}:${action.toLowerCase()}:${updated.updatedAt.getTime()}`,
+            },
+          );
+        }
         let nextSchedule: MaintenanceSchedule | null = null;
         if (workflow.status === MaintenanceStatus.COMPLETED) {
           nextSchedule = await this.createNextRecurringSchedule(tx, updated);
@@ -2956,7 +3141,7 @@ export class MaintenanceSchedulesService {
           data: { consumedAt: new Date() },
         });
         // The log remains Completed until the Admin approves this request.
-        await tx.maintenanceScheduleCancellation.create({
+        const request = await tx.maintenanceScheduleCancellation.create({
           data: {
             scheduleId: id,
             actorId: actor.sub,
@@ -2966,6 +3151,12 @@ export class MaintenanceSchedulesService {
             previousStatus: schedule.status,
             reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
           },
+        });
+        await this.notifyScheduleRoles(tx, ['ADMIN'], id, {
+          title: 'Maintenance log void requested',
+          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested to void the completed log. Reason: ${reason.trim()}`,
+          type: 'warning',
+          dedupeKeyPrefix: `maintenance-cancellation:${request.id}:requested`,
         });
         return {
           id,

@@ -47,6 +47,7 @@ describe('Operations-requested, Admin-approved unlocks and audited maintenance-l
     const unlock = {
       id: 'unlock-1',
       scheduleId: currentSchedule.id,
+      actorId: operations.sub,
       reason: 'Correct sample record',
       createdAt: new Date(),
       consumedAt: null,
@@ -77,6 +78,14 @@ describe('Operations-requested, Admin-approved unlocks and audited maintenance-l
       maintenanceLogEditAudit: {
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      vmmsPerson: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { authUserId: admin.sub, roles: ['ADMIN'], temporaryRoles: [] },
+          ]),
+      },
+      notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
       $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest
         .fn()
@@ -103,11 +112,23 @@ describe('Operations-requested, Admin-approved unlocks and audited maintenance-l
     });
     expect(result.scheduleId).toBe(currentSchedule.id);
     expect(result.reviewStatus).toBe('PENDING');
+    expect(prisma.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: admin.sub,
+          title: 'Maintenance log unlock requested',
+          actionTargetId: currentSchedule.id,
+          dedupeKey: `maintenance-log-unlock:unlock-1:requested:${admin.sub}`,
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it('requires Admin review before activating an Operations unlock request', async () => {
     prisma.maintenanceLogEditUnlock.findFirst.mockResolvedValue({
       id: 'unlock-request-1',
+      actorId: operations.sub,
       reviewStatus: 'PENDING',
     });
     const result = await service.reviewMaintenanceLogUnlock(
@@ -133,6 +154,17 @@ describe('Operations-requested, Admin-approved unlocks and audited maintenance-l
       }),
     );
     expect(result.reviewStatus).toBe('APPROVED');
+    expect(prisma.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: operations.sub,
+          title: 'Maintenance log unlock approved',
+          actionTargetId: currentSchedule.id,
+          dedupeKey: `maintenance-log-unlock:unlock-request-1:approve:${operations.sub}`,
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it('denies Admin from requesting an unlock and refuses missing Operations reasons', async () => {

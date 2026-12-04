@@ -7,7 +7,9 @@ export class FuelEscalationService {
   private readonly logger = new Logger(FuelEscalationService.name);
   constructor(private readonly prisma: PrismaService) {}
 
-  @Cron('0 0 * * *', { timeZone: 'Asia/Manila', waitForCompletion: true })
+  // Run often enough that a newly eligible critical escalation is delivered
+  // promptly. The stage timestamp is claimed transactionally to prevent repeats.
+  @Cron('*/1 * * * *', { timeZone: 'Asia/Manila', waitForCompletion: true })
   async evaluate() {
     try {
       const anomalies = await this.prisma.fuelAnomaly.findMany({
@@ -33,7 +35,7 @@ export class FuelEscalationService {
           {
             days: 7,
             field: 'notifiedDay7At' as const,
-            roles: ['CHIEF_MECHANIC', 'ADMIN', 'OPERATIONS'],
+            roles: ['CHIEF_MECHANIC', 'ADMIN', 'OPERATIONS', 'MECHANIC'],
             label: 'Critical fuel anomaly',
           },
         ] as const;
@@ -98,7 +100,7 @@ export class FuelEscalationService {
                 userId: person.authUserId,
                 title: stage.label,
                 message,
-                type: 'warning',
+                type: stage.days === 7 ? 'critical' : 'warning',
                 category: 'FUEL',
                 actionType: 'FUEL_MANAGEMENT',
                 actionTargetId: anomaly.id,

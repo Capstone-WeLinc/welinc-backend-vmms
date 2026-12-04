@@ -31,6 +31,9 @@ describe('Admin-approved schedule cancellation requests', () => {
       maintenanceSchedule: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'schedule',
+          workOrderNumber: 'WO-1',
+          vehicleId: 'ABC123',
+          title: 'Oil service',
           status: 'PENDING',
           updatedAt: new Date(0),
         }),
@@ -44,6 +47,14 @@ describe('Admin-approved schedule cancellation requests', () => {
           .mockResolvedValue([{ id: 'request', reason: 'Duplicate' }]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      vmmsPerson: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { authUserId: 'admin', roles: ['ADMIN'], temporaryRoles: [] },
+          ]),
+      },
+      notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
       $transaction: jest
         .fn()
         .mockImplementation((callback) => callback(prisma)),
@@ -144,6 +155,7 @@ describe('Admin-approved schedule cancellation requests', () => {
   it('approves a pending request and only then marks the schedule cancelled', async () => {
     prisma.maintenanceScheduleCancellation.findFirst.mockResolvedValue({
       id: 'request',
+      actorId: 'ops',
     });
     const result = await service.reviewCancellationRequest(
       'schedule',
@@ -174,6 +186,18 @@ describe('Admin-approved schedule cancellation requests', () => {
       }),
     });
     expect(result).toMatchObject({ status: 'CANCELLED' });
+    expect(prisma.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: 'ops',
+          title: 'Schedule cancellation approved',
+          actionType: 'MAINTENANCE_SCHEDULE',
+          actionTargetId: 'schedule',
+          dedupeKey: 'maintenance-cancellation:request:approve:ops',
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it('rejects a request with an Admin reason and leaves the schedule active', async () => {

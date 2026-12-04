@@ -6,6 +6,8 @@ describe('maintenance notifications', () => {
     const prisma = {
       maintenanceSchedule: { findMany: jest.fn().mockResolvedValue([]) },
       mechanic: { findUnique: jest.fn() },
+      vmmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
+      notification: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
       vehicle: { findMany: jest.fn().mockResolvedValue([]) },
       maintenanceNotification: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -74,6 +76,69 @@ describe('maintenance notifications', () => {
         },
       }),
     );
+  });
+
+  it('sends each overdue escalation to the eligible role group once', async () => {
+    const { service, prisma } = make();
+    const scheduleId = '5de552f4-d0a7-405f-9f23-5ff4fff9f74f';
+    const people = [
+      { authUserId: 'chief', roles: ['CHIEF_MECHANIC'], temporaryRoles: [] },
+      { authUserId: 'admin', roles: ['ADMIN'], temporaryRoles: [] },
+      { authUserId: 'operations', roles: ['OPERATIONS'], temporaryRoles: [] },
+      { authUserId: 'mechanic', roles: ['MECHANIC'], temporaryRoles: [] },
+      {
+        authUserId: 'temporary-mechanic',
+        roles: ['MECHANIC'],
+        temporaryRoles: ['MECHANIC'],
+      },
+    ];
+    prisma.maintenanceSchedule.findMany.mockResolvedValue([
+      {
+        id: scheduleId,
+        status: 'OVERDUE',
+        title: 'Oil service',
+        workOrderNumber: 'WO-1024',
+        chiefMechanicId: 'chief',
+        workOrderProgress: {
+          overdueAt: new Date(Date.now() - 8 * 86_400_000).toISOString(),
+        },
+        updatedAt: new Date(Date.now() - 8 * 86_400_000),
+        targetDueDate: null,
+      },
+    ]);
+    prisma.vmmsPerson.findMany.mockResolvedValue(people);
+
+    await service.evaluateOverdueEscalations();
+
+    const calls = prisma.notification.createMany.mock.calls;
+    expect(calls).toHaveLength(3);
+    expect(
+      calls[0][0].data.map((item: { userId: string }) => item.userId),
+    ).toEqual(['chief']);
+    expect(
+      calls[1][0].data.map((item: { userId: string }) => item.userId),
+    ).toEqual(['admin', 'operations']);
+    expect(
+      calls[2][0].data.map((item: { userId: string }) => item.userId),
+    ).toEqual(['chief', 'admin', 'operations', 'mechanic']);
+    expect(
+      calls[2][0].data.every(
+        (item: { type: string }) => item.type === 'critical',
+      ),
+    ).toBe(true);
+    for (const [index, call] of calls.entries()) {
+      expect(call[0].skipDuplicates).toBe(true);
+      expect(
+        call[0].data.every((item: { dedupeKey: string }) =>
+          item.dedupeKey.includes(scheduleId),
+        ),
+      ).toBe(true);
+      expect(
+        call[0].data.every((item: { dedupeKey: string }) =>
+          item.dedupeKey.includes(`day-${[1, 3, 7][index]}`),
+        ),
+      ).toBe(true);
+    }
   });
 
   describe('overdue escalations', () => {
