@@ -175,7 +175,7 @@ export class MaintenancePredictionsService {
       const date = manilaDate(row.createdAt);
       const previousPoints = [...points.values()];
       const previousPoint = previousPoints[previousPoints.length - 1];
-      if (previousPoint && odometer <= previousPoint.odometer) invalid = true;
+      if (previousPoint && odometer < previousPoint.odometer) invalid = true;
       points.set(date, { date, odometer });
     }
     return { points: [...points.values()].sort((a, b) => a.date.localeCompare(b.date)), invalid };
