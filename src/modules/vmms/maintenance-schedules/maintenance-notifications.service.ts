@@ -121,11 +121,14 @@ export class MaintenanceNotificationsService {
         );
         for (const stage of stages) {
           if (daysOverdue < stage.days) continue;
+          // A chief can only open the work orders they own, so only that chief is told
           const recipients = people.filter((person) =>
             person.roles.some(
               (role) =>
                 (stage.roles as readonly string[]).includes(role) &&
-                !person.temporaryRoles.includes(role),
+                !person.temporaryRoles.includes(role) &&
+                (role !== 'CHIEF_MECHANIC' ||
+                  person.authUserId === schedule.chiefMechanicId),
             ),
           );
           if (!recipients.length) continue;
