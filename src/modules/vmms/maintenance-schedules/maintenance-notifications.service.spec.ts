@@ -98,6 +98,7 @@ describe('maintenance notifications', () => {
         status: 'OVERDUE',
         title: 'Oil service',
         workOrderNumber: 'WO-1024',
+        chiefMechanicId: 'chief',
         workOrderProgress: {
           overdueAt: new Date(Date.now() - 8 * 86_400_000).toISOString(),
         },
@@ -138,5 +139,70 @@ describe('maintenance notifications', () => {
         ),
       ).toBe(true);
     }
+  });
+
+  describe('overdue escalations', () => {
+    const DAY = 86_400_000;
+    const person = (authUserId: string, roles: string[]) => ({
+      authUserId,
+      roles,
+      temporaryRoles: [],
+    });
+    const people = [
+      person('chief-a', ['CHIEF_MECHANIC']),
+      person('chief-b', ['CHIEF_MECHANIC']),
+      person('admin', ['ADMIN']),
+      person('ops', ['OPERATIONS']),
+    ];
+    const run = async (daysOverdue: number, chiefMechanicId: string | null) => {
+      const { service, prisma } = make();
+      const withNotifications = Object.assign(prisma, {
+        vmmsPerson: { findMany: jest.fn().mockResolvedValue(people) },
+        notification: { createMany: jest.fn() },
+      });
+      prisma.maintenanceSchedule.findMany.mockResolvedValue([
+        {
+          id: 's',
+          title: 'Brake service',
+          workOrderNumber: 'WO-1',
+          status: 'OVERDUE',
+          chiefMechanicId,
+          workOrderProgress: null,
+          targetDueDate: new Date(Date.now() - (daysOverdue + 0.5) * DAY),
+          updatedAt: new Date(),
+        },
+      ]);
+      await service.evaluateOverdueEscalations();
+      const calls = withNotifications.notification.createMany.mock.calls as [
+        { data: { userId: string; title: string }[] },
+      ][];
+      return calls.flatMap(([arg]) => arg.data);
+    };
+    const to = (rows: { userId: string; title: string }[], title: string) =>
+      rows
+        .filter((r) => r.title === title)
+        .map((r) => r.userId)
+        .sort();
+
+    it('tells only the owning chief at day 7, and the admin and operations', async () => {
+      const rows = await run(7, 'chief-a');
+      expect(to(rows, 'Critical maintenance escalation')).toEqual([
+        'admin',
+        'chief-a',
+        'ops',
+      ]);
+    });
+    it('tells only the owning chief of the day 1 follow-up', async () => {
+      const rows = await run(1, 'chief-b');
+      expect(to(rows, 'Maintenance overdue follow-up')).toEqual(['chief-b']);
+    });
+    it('tells no chief of a work order with none, but still escalates to the admin and operations', async () => {
+      const rows = await run(7, null);
+      expect(to(rows, 'Maintenance overdue follow-up')).toEqual([]);
+      expect(to(rows, 'Critical maintenance escalation')).toEqual([
+        'admin',
+        'ops',
+      ]);
+    });
   });
 });
