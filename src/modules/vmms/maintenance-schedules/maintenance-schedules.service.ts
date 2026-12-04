@@ -936,14 +936,20 @@ export class MaintenanceSchedulesService {
       );
     const startDate = validateStartDate(data.startDate);
     const time = validateTimeSchedule(data);
+    const triggerType = data.triggerType ?? null;
     const targetDueDate =
-      validateTargetDueDate(data.targetDueDate, startDate) ??
-      (time.startReferenceDate && getTimeInterval(time)
-        ? addTimeInterval(time.startReferenceDate, getTimeInterval(time)!)
-        : null);
-    if (!targetDueDate)
+      triggerType === MaintenanceTriggerType.ODOMETER
+        ? null
+        : validateTargetDueDate(data.targetDueDate, startDate) ??
+          (time.startReferenceDate && getTimeInterval(time)
+            ? addTimeInterval(time.startReferenceDate, getTimeInterval(time)!)
+            : null);
+    if (
+      !targetDueDate &&
+      triggerType !== MaintenanceTriggerType.ODOMETER
+    )
       throw new BadRequestException(
-        'A target due date is required for every maintenance schedule.',
+        'A target due date is required for time-based maintenance schedules.',
       );
     await this.assertNoPendingDuplicate(this.prisma, data);
     const checklist = await this.resolveChecklistTemplate(this.prisma, data);
@@ -1103,18 +1109,24 @@ export class MaintenanceSchedulesService {
           );
         const startDate = validateStartDate(data.startDate, previous.startDate);
         const time = validateTimeSchedule(data, previous);
+        const triggerType = data.triggerType ?? previous.triggerType;
         const targetDueDate =
-          validateTargetDueDate(
-            data.targetDueDate,
-            startDate,
-            previous.targetDueDate,
-          ) ??
-          (time.startReferenceDate && getTimeInterval(time)
-            ? addTimeInterval(time.startReferenceDate, getTimeInterval(time)!)
-            : null);
-        if (!targetDueDate)
+          triggerType === MaintenanceTriggerType.ODOMETER
+            ? null
+            : validateTargetDueDate(
+                data.targetDueDate,
+                startDate,
+                previous.targetDueDate,
+              ) ??
+              (time.startReferenceDate && getTimeInterval(time)
+                ? addTimeInterval(time.startReferenceDate, getTimeInterval(time)!)
+                : null);
+        if (
+          !targetDueDate &&
+          triggerType !== MaintenanceTriggerType.ODOMETER
+        )
           throw new BadRequestException(
-            'A target due date is required for every maintenance schedule.',
+            'A target due date is required for time-based maintenance schedules.',
           );
         if (
           ['IN_PROGRESS', 'DONE'].includes(previous.status) &&

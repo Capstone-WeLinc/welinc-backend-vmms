@@ -10,7 +10,6 @@ import { scheduleDue } from './schedule-due';
 const HISTORY_DAYS = 90;
 const MIN_HISTORY_READINGS = 3;
 const MIN_HISTORY_SPAN_DAYS = 30;
-const PREDICTION_HORIZON_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type ReadingPoint = {
@@ -49,25 +48,13 @@ function parseReading(value: string | null): number | null {
   return Number.isSafeInteger(reading) ? reading : null;
 }
 
-function predictionForSchedule(
-  schedule: {
-    triggerType: MaintenanceTriggerType | null;
-    startingReferenceReadingKm: number | null;
-    odometerReading: number | null;
-    intervalKm: number | null;
-    bufferDistanceKm: number | null;
-    intervalType: MaintenanceIntervalType | null;
-    startReferenceDate: Date | null;
-    targetDueDate: Date | null;
-    timeIntervalValue: number | null;
-    timeIntervalUnit: string | null;
-  },
+function predictionForDueOdometer(
+  dueOdometer: number | null,
   currentOdometer: number,
   points: ReadingPoint[],
   now: Date,
 ) {
   if (
-    schedule.triggerType !== MaintenanceTriggerType.ODOMETER ||
     points.length < MIN_HISTORY_READINGS ||
     daysBetween(points[0].date, points[points.length - 1].date) <
       MIN_HISTORY_SPAN_DAYS ||
@@ -86,7 +73,6 @@ function predictionForSchedule(
   }
 
   const dailyRate = median(rates);
-  const dueOdometer = scheduleDue(schedule).dueOdometer;
   if (!Number.isFinite(dailyRate) || dailyRate <= 0 || dueOdometer == null)
     return null;
 
@@ -97,8 +83,7 @@ function predictionForSchedule(
   );
   const estimatedDueDate = manilaDate(projectedAt);
   const daysUntilDue = daysBetween(manilaDate(now), estimatedDueDate);
-  if (daysUntilDue < 0 || daysUntilDue > PREDICTION_HORIZON_DAYS)
-    return null;
+  if (daysUntilDue < 0) return null;
 
   return {
     dueOdometer,
@@ -112,9 +97,89 @@ function predictionForSchedule(
   };
 }
 
+function predictionForSchedule(
+  schedule: {
+    triggerType: MaintenanceTriggerType | null;
+    startingReferenceReadingKm: number | null;
+    odometerReading: number | null;
+    intervalKm: number | null;
+    bufferDistanceKm: number | null;
+    intervalType: MaintenanceIntervalType | null;
+    startReferenceDate: Date | null;
+    targetDueDate: Date | null;
+    timeIntervalValue: number | null;
+    timeIntervalUnit: string | null;
+  },
+  currentOdometer: number,
+  points: ReadingPoint[],
+  now: Date,
+) {
+  if (schedule.triggerType !== MaintenanceTriggerType.ODOMETER) return null;
+  return predictionForDueOdometer(
+    scheduleDue(schedule).dueOdometer,
+    currentOdometer,
+    points,
+    now,
+  );
+}
+
 @Injectable()
 export class MaintenancePredictionsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async preview(vehiclePlate: string, dueOdometer: number) {
+    const now = new Date();
+    const vehicle = await this.prisma.vehicle.findFirst({
+      where: {
+        plateNumber: vehiclePlate,
+        isActive: true,
+        deletedAt: null,
+      },
+      select: { id: true, odometer: true },
+    });
+    if (!vehicle) return null;
+
+    const auditRows = await this.prisma.vehicleAuditLog.findMany({
+      where: {
+        vehicleId: vehicle.id,
+        action: 'ODOMETER_UPDATED',
+        fieldName: 'odometer',
+        createdAt: { gte: new Date(now.getTime() - HISTORY_DAYS * DAY_MS) },
+      },
+      select: { newValue: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const { points, invalid } = this.readingHistory(auditRows);
+    if (invalid) return null;
+
+    return predictionForDueOdometer(
+      dueOdometer,
+      vehicle.odometer,
+      points,
+      now,
+    );
+  }
+
+  private readingHistory(auditRows: Array<{
+    newValue: string | null;
+    createdAt: Date;
+  }>) {
+    const points = new Map<string, ReadingPoint>();
+    let invalid = false;
+    for (const row of auditRows) {
+      const odometer = parseReading(row.newValue);
+      if (odometer === null) {
+        invalid = true;
+        continue;
+      }
+      const date = manilaDate(row.createdAt);
+      const previousPoints = [...points.values()];
+      const previousPoint = previousPoints[previousPoints.length - 1];
+      if (previousPoint && odometer <= previousPoint.odometer) invalid = true;
+      points.set(date, { date, odometer });
+    }
+    return { points: [...points.values()].sort((a, b) => a.date.localeCompare(b.date)), invalid };
+  }
 
   async list() {
     const now = new Date();
@@ -170,34 +235,25 @@ export class MaintenancePredictionsService {
       orderBy: { createdAt: 'asc' },
     });
 
-    const pointsByVehicle = new Map<string, Map<string, ReadingPoint>>();
-    const invalidHistory = new Set<string>();
+    const rowsByVehicle = new Map<string, Array<{
+      newValue: string | null;
+      createdAt: Date;
+    }>>();
     for (const row of auditRows) {
-      const odometer = parseReading(row.newValue);
-      if (odometer === null) {
-        invalidHistory.add(row.vehicleId);
-        continue;
-      }
-      const date = manilaDate(row.createdAt);
-      const points = pointsByVehicle.get(row.vehicleId) ?? new Map();
-      const previousPoints = [...points.values()];
-      const previousPoint = previousPoints[previousPoints.length - 1];
-      if (previousPoint && odometer <= previousPoint.odometer)
-        invalidHistory.add(row.vehicleId);
-      points.set(date, { date, odometer });
-      pointsByVehicle.set(row.vehicleId, points);
+      const rows = rowsByVehicle.get(row.vehicleId) ?? [];
+      rows.push({ newValue: row.newValue, createdAt: row.createdAt });
+      rowsByVehicle.set(row.vehicleId, rows);
     }
 
     const predictions = schedules.flatMap((schedule) => {
       const vehicle = vehicleByPlate.get(schedule.vehicleId);
-      if (!vehicle || invalidHistory.has(vehicle.id)) return [];
-      const points = [
-        ...(pointsByVehicle.get(vehicle.id)?.values() ?? []),
-      ].sort((left, right) => left.date.localeCompare(right.date));
+      if (!vehicle) return [];
+      const history = this.readingHistory(rowsByVehicle.get(vehicle.id) ?? []);
+      if (history.invalid) return [];
       const estimate = predictionForSchedule(
         schedule,
         vehicle.odometer,
-        points,
+        history.points,
         now,
       );
       if (!estimate) return [];
