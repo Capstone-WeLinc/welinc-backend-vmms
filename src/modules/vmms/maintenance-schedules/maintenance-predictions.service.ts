@@ -139,17 +139,13 @@ export class MaintenancePredictionsService {
     });
     if (!vehicle) return null;
 
-    const auditRows = await this.prisma.vehicleAuditLog.findMany({
-      where: {
-        vehicleId: vehicle.id,
-        action: 'ODOMETER_UPDATED',
-        fieldName: 'odometer',
-        createdAt: { gte: new Date(now.getTime() - HISTORY_DAYS * DAY_MS) },
-      },
-      select: { newValue: true, createdAt: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    const { points, invalid } = this.readingHistory(auditRows);
+    const historyByVehicle = await this.loadOdometerHistory(
+      [vehicle.id],
+      new Date(now.getTime() - HISTORY_DAYS * DAY_MS),
+    );
+    const { points, invalid } = this.readingHistory(
+      historyByVehicle.get(vehicle.id) ?? [],
+    );
     if (invalid) return null;
 
     return predictionForDueOdometer(
@@ -166,7 +162,9 @@ export class MaintenancePredictionsService {
   }>) {
     const points = new Map<string, ReadingPoint>();
     let invalid = false;
-    for (const row of auditRows) {
+    for (const row of [...auditRows].sort(
+      (left, right) => left.createdAt.getTime() - right.createdAt.getTime(),
+    )) {
       const odometer = parseReading(row.newValue);
       if (odometer === null) {
         invalid = true;
@@ -179,6 +177,56 @@ export class MaintenancePredictionsService {
       points.set(date, { date, odometer });
     }
     return { points: [...points.values()].sort((a, b) => a.date.localeCompare(b.date)), invalid };
+  }
+
+  private async loadOdometerHistory(vehicleIds: string[], cutoff: Date) {
+    const [auditRows, fuelRows] = await Promise.all([
+      this.prisma.vehicleAuditLog.findMany({
+        where: {
+          vehicleId: { in: vehicleIds },
+          action: 'ODOMETER_UPDATED',
+          fieldName: 'odometer',
+          createdAt: { gte: cutoff },
+        },
+        select: { vehicleId: true, newValue: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.fuelFillUp.findMany({
+        where: {
+          vehicleId: { in: vehicleIds },
+          isVoided: false,
+          entryDate: { gte: cutoff },
+        },
+        select: { vehicleId: true, odometer: true, entryDate: true },
+        orderBy: [{ entryDate: 'asc' }, { createdAt: 'asc' }],
+      }),
+    ]);
+
+    const rowsByVehicle = new Map<string, Array<{
+      newValue: string | null;
+      createdAt: Date;
+    }>>();
+    const auditDatesByVehicle = new Map<string, Set<string>>();
+    for (const row of auditRows) {
+      const rows = rowsByVehicle.get(row.vehicleId) ?? [];
+      rows.push({ newValue: row.newValue, createdAt: row.createdAt });
+      rowsByVehicle.set(row.vehicleId, rows);
+      const dates = auditDatesByVehicle.get(row.vehicleId) ?? new Set<string>();
+      dates.add(manilaDate(row.createdAt));
+      auditDatesByVehicle.set(row.vehicleId, dates);
+    }
+
+    for (const row of fuelRows) {
+      const date = manilaDate(row.entryDate);
+      // Prefer the master odometer audit when both sources record a reading
+      // on the same local date; otherwise fuel readings add real history.
+      if (auditDatesByVehicle.get(row.vehicleId)?.has(date)) continue;
+      const rows = rowsByVehicle.get(row.vehicleId) ?? [];
+      rows.push({ newValue: String(row.odometer), createdAt: row.entryDate });
+      rowsByVehicle.set(row.vehicleId, rows);
+    }
+
+    return rowsByVehicle;
   }
 
   async list() {
@@ -220,30 +268,10 @@ export class MaintenancePredictionsService {
     const vehicleByPlate = new Map(
       vehicles.map((vehicle) => [vehicle.plateNumber, vehicle]),
     );
-    const auditRows = await this.prisma.vehicleAuditLog.findMany({
-      where: {
-        vehicleId: { in: vehicles.map((vehicle) => vehicle.id) },
-        action: 'ODOMETER_UPDATED',
-        fieldName: 'odometer',
-        createdAt: { gte: cutoff },
-      },
-      select: {
-        vehicleId: true,
-        newValue: true,
-        createdAt: true,
-      },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    const rowsByVehicle = new Map<string, Array<{
-      newValue: string | null;
-      createdAt: Date;
-    }>>();
-    for (const row of auditRows) {
-      const rows = rowsByVehicle.get(row.vehicleId) ?? [];
-      rows.push({ newValue: row.newValue, createdAt: row.createdAt });
-      rowsByVehicle.set(row.vehicleId, rows);
-    }
+    const rowsByVehicle = await this.loadOdometerHistory(
+      vehicles.map((vehicle) => vehicle.id),
+      cutoff,
+    );
 
     const predictions = schedules.flatMap((schedule) => {
       const vehicle = vehicleByPlate.get(schedule.vehicleId);

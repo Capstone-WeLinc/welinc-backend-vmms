@@ -4,7 +4,7 @@ describe('MaintenancePredictionsService', () => {
   const vehicleId = '00000000-0000-4000-8000-000000000101';
   const scheduleId = '00000000-0000-4000-8000-000000000102';
 
-  const createService = (auditRows: unknown[]) => {
+  const createService = (auditRows: unknown[], fuelRows: unknown[] = []) => {
     const prisma = {
       vehicle: {
         findMany: jest.fn().mockResolvedValue([
@@ -39,6 +39,9 @@ describe('MaintenancePredictionsService', () => {
       vehicleAuditLog: {
         findMany: jest.fn().mockResolvedValue(auditRows),
       },
+      fuelFillUp: {
+        findMany: jest.fn().mockResolvedValue(fuelRows),
+      },
     };
     return new MaintenancePredictionsService(prisma as any);
   };
@@ -70,6 +73,25 @@ describe('MaintenancePredictionsService', () => {
       currentOdometer: 1200,
       dueOdometer: 1300,
       remainingKm: 100,
+      historyCount: 3,
+    });
+  });
+
+  it('uses valid fuel odometer readings when master odometer audit history is sparse', async () => {
+    const now = new Date();
+    const fuelRows = [
+      { vehicleId, odometer: 800, entryDate: new Date(now.getTime() - 60 * 86_400_000) },
+      { vehicleId, odometer: 1000, entryDate: new Date(now.getTime() - 30 * 86_400_000) },
+      { vehicleId, odometer: 1200, entryDate: now },
+    ];
+    const service = createService([], fuelRows);
+
+    const result = await service.list();
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      currentOdometer: 1200,
+      dueOdometer: 1300,
       historyCount: 3,
     });
   });

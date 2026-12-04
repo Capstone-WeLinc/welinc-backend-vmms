@@ -50,6 +50,8 @@ describe('Maintenance-log void and delete permissions', () => {
           .mockResolvedValue([{ id: 'void-request', reviewStatus: 'PENDING' }]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      vmmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
+      notification: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
       vehicle: {
         findFirst: jest
           .fn()

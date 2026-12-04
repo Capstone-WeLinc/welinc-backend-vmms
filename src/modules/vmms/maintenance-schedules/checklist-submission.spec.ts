@@ -25,6 +25,7 @@ const schedule = {
   status: MaintenanceStatus.IN_PROGRESS,
   assignedMechanicId: actor.sub,
   assignedMechanic: 'Mechanic One',
+  chiefMechanicId: 'chief-1',
   odometerReading: 1200,
   checklistTemplateId: 'template-1',
   updatedAt: new Date(),
@@ -188,6 +189,7 @@ describe('submission through MaintenanceSchedulesService', () => {
       update: jest.fn(),
       updateMany: jest.fn(),
     },
+    notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
   };
@@ -273,6 +275,20 @@ describe('submission through MaintenanceSchedulesService', () => {
     );
     expect(referrals.deliverOne).not.toHaveBeenCalled();
     expect(result.repairReferral).toEqual({ id: referralId, status: 'QUEUED' });
+    expect(prisma.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: actor.sub,
+          title: 'Work order transferred for repair',
+          type: 'warning',
+          category: 'MAINTENANCE',
+          actionType: 'MAINTENANCE_SCHEDULE',
+          actionTargetId: schedule.id,
+          dedupeKey: `work-order-review:${schedule.id}:repair:${reviewSchedule.updatedAt.getTime()}:${actor.sub}`,
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it('checks the server checklist and never writes incomplete submissions', async () => {
@@ -381,6 +397,19 @@ describe('submission through MaintenanceSchedulesService', () => {
     expect(prisma.vehicle.update).not.toHaveBeenCalled();
     expect(prisma.vehicle.updateMany).not.toHaveBeenCalled();
     expect(result.logNumber).toBe('MLG-20261109-0001');
+    expect(prisma.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: 'chief-1',
+          title: 'Work order awaiting review',
+          category: 'MAINTENANCE',
+          actionType: 'MAINTENANCE_SCHEDULE',
+          actionTargetId: schedule.id,
+          dedupeKey: `work-order-submission:${schedule.id}:${schedule.updatedAt.getTime()}:chief-1`,
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it('does not generate a second log number when a rejected work order is resubmitted', async () => {

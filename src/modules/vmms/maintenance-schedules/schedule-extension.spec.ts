@@ -70,6 +70,21 @@ describe('Maintenance schedule extensions', () => {
       maintenanceScheduleRescheduleAudit: {
         create: jest.fn().mockResolvedValue({}),
       },
+      vmmsPerson: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            authUserId: admin.sub,
+            roles: ['ADMIN'],
+            temporaryRoles: [],
+          },
+          {
+            authUserId: 'temporary-admin',
+            roles: ['ADMIN'],
+            temporaryRoles: ['ADMIN'],
+          },
+        ]),
+      },
+      notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
     prisma = {
       ...tx,
@@ -114,6 +129,19 @@ describe('Maintenance schedule extensions', () => {
         }),
       }),
     );
+    expect(tx.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: admin.sub,
+          title: 'Schedule extension requested',
+          category: 'MAINTENANCE',
+          actionType: 'MAINTENANCE_SCHEDULE',
+          actionTargetId: scheduleId,
+          dedupeKey: `maintenance-extension:00000000-0000-4000-8000-000000000004:requested:${admin.sub}`,
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it('counts rejected submissions toward the two-request limit', async () => {
@@ -197,6 +225,7 @@ describe('Maintenance schedule extensions', () => {
     });
     tx.maintenanceScheduleExtension.findFirst.mockResolvedValue({
       id: '00000000-0000-4000-8000-000000000004',
+      actorId: mechanic.sub,
       requestedDueDate,
       reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
     });
@@ -227,11 +256,25 @@ describe('Maintenance schedule extensions', () => {
         }),
       }),
     );
+    expect(tx.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: mechanic.sub,
+          title: 'Schedule extension approved',
+          category: 'MAINTENANCE',
+          actionType: 'MAINTENANCE_SCHEDULE',
+          actionTargetId: scheduleId,
+          dedupeKey: `maintenance-extension:00000000-0000-4000-8000-000000000004:approve:${mechanic.sub}`,
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it('records an Admin rejection without changing the schedule', async () => {
     tx.maintenanceScheduleExtension.findFirst.mockResolvedValue({
       id: '00000000-0000-4000-8000-000000000004',
+      actorId: mechanic.sub,
       requestedDueDate,
       reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
     });
@@ -256,6 +299,21 @@ describe('Maintenance schedule extensions', () => {
         }),
       }),
     );
+    expect(tx.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: mechanic.sub,
+          title: 'Schedule extension rejected',
+          message: expect.stringContaining('Insufficient supporting details'),
+          type: 'warning',
+          category: 'MAINTENANCE',
+          actionType: 'MAINTENANCE_SCHEDULE',
+          actionTargetId: scheduleId,
+          dedupeKey: `maintenance-extension:00000000-0000-4000-8000-000000000004:reject:${mechanic.sub}`,
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it('requires an Admin rejection reason and leaves the schedule unchanged', async () => {

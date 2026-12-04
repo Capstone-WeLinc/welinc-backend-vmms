@@ -88,6 +88,8 @@ describe('VehiclesService garage branch assignment', () => {
   });
 
   it('returns the assigned branch name with each vehicle', async () => {
+    const createdAt = new Date('2025-01-10T08:30:00.000Z');
+    const updatedAt = new Date('2026-12-04T08:30:00.000Z');
     prisma.maintenanceSchedule.findMany.mockResolvedValue([
       {
         vehicleId: 'ABC 1234',
@@ -108,6 +110,8 @@ describe('VehiclesService garage branch assignment', () => {
         capacity: 0,
         status: 'AVAILABLE',
         odometer: 100,
+        createdAt,
+        updatedAt,
         garageId: 'garage-1',
         garage: { id: 'garage-1', name: 'Marikina' },
         isActive: true,
@@ -118,6 +122,8 @@ describe('VehiclesService garage branch assignment', () => {
       expect.objectContaining({
         garageId: 'garage-1',
         garageName: 'Marikina',
+        createdAt,
+        updatedAt,
         lastMaintenanceDate: new Date('2026-09-12T08:30:00.000Z'),
       }),
     ]);

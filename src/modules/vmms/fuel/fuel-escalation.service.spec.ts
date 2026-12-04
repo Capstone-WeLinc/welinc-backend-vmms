@@ -17,7 +17,13 @@ describe('FuelEscalationService', () => {
       roles: string[];
       temporaryRoles: string[];
     }> = [];
-    const notifications: Array<{ title: string; message: string }> = [];
+    const notifications: Array<{
+      userId: string;
+      title: string;
+      message: string;
+      dedupeKey: string;
+      type: string;
+    }> = [];
     const tx = {
       fuelAnomaly: {
         updateMany: jest.fn(async ({ data }: any) => {
@@ -58,9 +64,29 @@ describe('FuelEscalationService', () => {
 
     people = [
       {
-        authUserId: 'eligible-user',
-        roles: ['CHIEF_MECHANIC', 'ADMIN', 'OPERATIONS'],
+        authUserId: 'chief-user',
+        roles: ['CHIEF_MECHANIC'],
         temporaryRoles: [],
+      },
+      {
+        authUserId: 'admin-user',
+        roles: ['ADMIN'],
+        temporaryRoles: [],
+      },
+      {
+        authUserId: 'operations-user',
+        roles: ['OPERATIONS'],
+        temporaryRoles: [],
+      },
+      {
+        authUserId: 'mechanic-user',
+        roles: ['MECHANIC'],
+        temporaryRoles: [],
+      },
+      {
+        authUserId: 'temporary-mechanic',
+        roles: ['MECHANIC'],
+        temporaryRoles: ['MECHANIC'],
       },
     ];
     await service.evaluate();
@@ -69,10 +95,36 @@ describe('FuelEscalationService', () => {
     expect(notifications.map(({ title }) => title)).toEqual([
       'Fuel anomaly Day 1 follow-up',
       'Fuel anomaly Day 3 report due',
+      'Fuel anomaly Day 3 report due',
+      'Critical fuel anomaly',
+      'Critical fuel anomaly',
+      'Critical fuel anomaly',
       'Critical fuel anomaly',
     ]);
+    expect(notifications.map(({ userId }) => userId)).toEqual([
+      'chief-user',
+      'admin-user',
+      'operations-user',
+      'chief-user',
+      'admin-user',
+      'operations-user',
+      'mechanic-user',
+    ]);
+    expect(
+      notifications.slice(0, 3).every(({ type }) => type === 'warning'),
+    ).toBe(true);
+    expect(
+      notifications.slice(3).every(({ type }) => type === 'critical'),
+    ).toBe(true);
+    expect(
+      notifications.every(({ dedupeKey }) => dedupeKey.includes(anomaly.id)),
+    ).toBe(true);
     expect(anomaly.notifiedDay1At).toBeInstanceOf(Date);
     expect(anomaly.notifiedDay3At).toBeInstanceOf(Date);
     expect(anomaly.notifiedDay7At).toBeInstanceOf(Date);
+
+    await service.evaluate();
+    expect(tx.fuelAnomaly.updateMany).toHaveBeenCalledTimes(3);
+    expect(notifications).toHaveLength(7);
   });
 });
