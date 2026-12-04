@@ -270,6 +270,7 @@ export function applyWorkOrderWorkflow(
         'partDetails',
         'chiefMechanic',
         'maintenanceClass',
+        'laborCost',
         'serviceOdometerReading',
       ])
         if (incoming[key] !== undefined) progress[key] = incoming[key];
@@ -312,7 +313,6 @@ export function applyWorkOrderWorkflow(
             );
         }
         progress.workflowStatus = 'Done';
-        progress.maintenanceClass = 'PREVENTIVE';
         progress.approvalStatus = 'Unverified';
         progress.mechanicSubmitted = true;
         progress.inspectionItems = items.map((item) => ({

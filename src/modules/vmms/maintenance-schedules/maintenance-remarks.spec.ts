@@ -65,7 +65,10 @@ describe('Maintenance remarks lifecycle', () => {
     );
     schedule = run(
       schedule,
-      { maintenanceRemarks: 'Changed oil and cleaned spills.' },
+      {
+        maintenanceRemarks: 'Changed oil and cleaned spills.',
+        laborCost: 0,
+      },
       'SUBMIT',
     );
     schedule = run(

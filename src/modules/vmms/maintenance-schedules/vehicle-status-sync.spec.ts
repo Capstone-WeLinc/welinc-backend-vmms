@@ -189,6 +189,7 @@ describe('maintenance vehicle status synchronization', () => {
             ? {}
             : {
                 mechanicSubmitted: true,
+                laborCost: 0,
                 executionItems: [{ id: 'item-1', status: 'checked' }],
               },
       };
