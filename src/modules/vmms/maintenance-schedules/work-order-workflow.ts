@@ -149,8 +149,13 @@ export function applyWorkOrderWorkflow(
       throw new ForbiddenException(
         'Only the assigned mechanic can execute the work.',
       );
-    for (const key of ['inspectionItems', 'inspectorRemarks'])
+    for (const key of ['inspectionItems', 'inspectorRemarks', 'laborCost'])
       if (incoming[key] !== undefined) progress[key] = incoming[key];
+    if (
+      incoming.laborCost != null &&
+      (!Number.isFinite(Number(incoming.laborCost)) || Number(incoming.laborCost) < 0)
+    )
+      throw new BadRequestException('Enter a valid labor cost of zero or more.');
     if (
       incoming.inspectorRemarks !== undefined &&
       typeof incoming.inspectorRemarks !== 'string'
@@ -180,6 +185,17 @@ export function applyWorkOrderWorkflow(
         throw new BadRequestException(
           'Every inspection item must pass before completion.',
         );
+      if (intent === 'APPROVE') {
+        const laborCost = progress.laborCost ?? schedule.laborCost;
+        if (
+          laborCost == null ||
+          !Number.isFinite(Number(laborCost)) ||
+          Number(laborCost) < 0
+        )
+          throw new BadRequestException(
+            'Enter a valid labor cost of zero or more before approving the maintenance log.',
+          );
+      }
       progress.approvalStatus =
         intent === 'APPROVE'
           ? 'Verified'
@@ -254,7 +270,6 @@ export function applyWorkOrderWorkflow(
         'partDetails',
         'chiefMechanic',
         'maintenanceClass',
-        'laborCost',
         'serviceOdometerReading',
       ])
         if (incoming[key] !== undefined) progress[key] = incoming[key];
@@ -297,6 +312,7 @@ export function applyWorkOrderWorkflow(
             );
         }
         progress.workflowStatus = 'Done';
+        progress.maintenanceClass = 'PREVENTIVE';
         progress.approvalStatus = 'Unverified';
         progress.mechanicSubmitted = true;
         progress.inspectionItems = items.map((item) => ({
