@@ -275,6 +275,28 @@ export function applyWorkOrderWorkflow(
           reviewedAt: new Date().toISOString(),
         },
       ];
+      if (intent === 'REPAIR' || intent === 'RETURN') {
+        const returnedStatus = intent === 'REPAIR' ? 'fail' : 'notChecked';
+        const returnedItems = items.filter(
+          (item) => item.status === returnedStatus,
+        );
+        const returnedIds = new Set(
+          returnedItems.map((item) => String(item.id)),
+        );
+        progress.mechanicReturnedItemIds = [...returnedIds];
+        progress.executionItems = records(prior.executionItems).map((item) =>
+          returnedIds.has(String(item.id))
+            ? { ...item, status: 'pending', note: '' }
+            : item,
+        );
+        if (isRecord(progress.partDetails)) {
+          const partDetails = { ...progress.partDetails };
+          for (const id of returnedIds) delete partDetails[id];
+          progress.partDetails = partDetails;
+        }
+      } else if (intent === 'APPROVE') {
+        delete progress.mechanicReturnedItemIds;
+      }
       if (intent === 'REJECT') {
         const rejectionRemarks =
           typeof progress.inspectorRemarks === 'string'
@@ -317,6 +339,12 @@ export function applyWorkOrderWorkflow(
       progress.approvalStatus = 'Unverified';
       progress.mechanicSubmitted = false;
       progress.inspectionItems = [];
+      if (
+        !Array.isArray(progress.mechanicReturnedItemIds) &&
+        prior.approvalStatus !== 'Rejected' &&
+        prior.workflowStatus !== 'Rejected'
+      )
+        progress.executionItems = [];
       if (
         (prior.workflowStatus === 'Rejected' ||
           prior.approvalStatus === 'Rejected') &&
