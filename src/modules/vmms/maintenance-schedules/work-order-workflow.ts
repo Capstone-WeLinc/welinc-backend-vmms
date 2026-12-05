@@ -218,7 +218,9 @@ export function applyWorkOrderWorkflow(
             : '';
         if (!remarks)
           throw new BadRequestException(
-            'Add inspection remarks before returning this work order to the mechanic.',
+            intent === 'REJECT'
+              ? 'Add rejection remarks before returning this work order to the mechanic.'
+              : 'Add inspection remarks before returning this work order to the mechanic.',
           );
       }
       if (intent === 'APPROVE') {
@@ -316,7 +318,8 @@ export function applyWorkOrderWorkflow(
       progress.mechanicSubmitted = false;
       progress.inspectionItems = [];
       if (
-        prior.workflowStatus === 'Rejected' &&
+        (prior.workflowStatus === 'Rejected' ||
+          prior.approvalStatus === 'Rejected') &&
         !progress.rejectionRemarks &&
         typeof prior.inspectorRemarks === 'string'
       )
