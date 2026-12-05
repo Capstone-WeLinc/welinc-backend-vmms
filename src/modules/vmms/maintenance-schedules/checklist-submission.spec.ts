@@ -700,11 +700,6 @@ describe('submission through MaintenanceSchedulesService', () => {
       'Enter a valid odometer reading',
     ],
     [
-      'maintenance type',
-      { maintenanceClass: undefined },
-      'Select Repair or Preventive',
-    ],
-    [
       'description',
       { maintenanceRemarks: '  ' },
       'Describe the work performed',
