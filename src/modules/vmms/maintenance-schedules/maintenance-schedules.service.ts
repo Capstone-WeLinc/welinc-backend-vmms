@@ -2799,13 +2799,6 @@ export class MaintenanceSchedulesService {
           'An assigned mechanic is required before submitting the maintenance log.',
         );
       if (
-        typeof progressRecord.maintenanceClass !== 'string' ||
-        !['REPAIR', 'PREVENTIVE'].includes(progressRecord.maintenanceClass)
-      )
-        throw new BadRequestException(
-          'Select Repair or Preventive as the maintenance type.',
-        );
-      if (
         typeof progressRecord.maintenanceRemarks !== 'string' ||
         !progressRecord.maintenanceRemarks.trim()
       )

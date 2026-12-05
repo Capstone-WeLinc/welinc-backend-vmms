@@ -241,6 +241,8 @@ export function applyWorkOrderWorkflow(
             || intent === 'RETURN'
             ? 'Rejected'
             : 'For Repair';
+      if (intent === 'REPAIR') progress.maintenanceClass = 'REPAIR';
+      else if (intent === 'APPROVE') progress.maintenanceClass = 'PREVENTIVE';
       progress.workflowStatus =
         intent === 'APPROVE'
           ? 'Completed'
@@ -333,6 +335,7 @@ export function applyWorkOrderWorkflow(
       )
         throw new BadRequestException('This work order has already started.');
       status = MaintenanceStatus.IN_PROGRESS;
+      progress.maintenanceClass = 'PREVENTIVE';
       delete progress.overdueFromStatus;
       delete progress.mechanicReturned;
       progress.workflowStatus = 'In Progress';
@@ -367,12 +370,12 @@ export function applyWorkOrderWorkflow(
         'executionItems',
         'partDetails',
         'chiefMechanic',
-        'maintenanceClass',
         'laborCost',
         'serviceOdometerReading',
         'laborCost',
       ])
         if (incoming[key] !== undefined) progress[key] = incoming[key];
+      progress.maintenanceClass = 'PREVENTIVE';
       if (incoming.maintenanceRemarks !== undefined) {
         if (typeof incoming.maintenanceRemarks !== 'string')
           throw new BadRequestException('Maintenance remarks must be text.');
