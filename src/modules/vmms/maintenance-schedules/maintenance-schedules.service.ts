@@ -2805,16 +2805,6 @@ export class MaintenanceSchedulesService {
         throw new BadRequestException(
           'Describe the work performed before submitting the maintenance log.',
         );
-      const labor = progressRecord.laborCost;
-      if (
-        labor == null ||
-        labor === '' ||
-        !Number.isFinite(Number(labor)) ||
-        Number(labor) < 0
-      )
-        throw new BadRequestException(
-          'Enter a valid labor cost of zero or more before submitting the maintenance log.',
-        );
     }
     const laborCost = this.normalizeCostValue(
       progressRecord.laborCost ?? accessible.laborCost,

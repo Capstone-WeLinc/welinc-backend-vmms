@@ -528,8 +528,6 @@ describe('submission through MaintenanceSchedulesService', () => {
         maintenanceClass: 'PREVENTIVE',
         maintenanceRemarks: 'Completed oil and brake checks.',
         serviceOdometerReading: 12345,
-        laborCost: 300,
-        totalCost: 1,
         partDetails: {
           oil: {
             partsUsed: 'Oil filter',
@@ -561,8 +559,6 @@ describe('submission through MaintenanceSchedulesService', () => {
         data: expect.objectContaining({
           odometerReading: 12345,
           partsCost: 250,
-          laborCost: 300,
-          totalCost: 550,
         }),
       }),
     );
@@ -704,7 +700,6 @@ describe('submission through MaintenanceSchedulesService', () => {
       { maintenanceRemarks: '  ' },
       'Describe the work performed',
     ],
-    ['labor cost', { laborCost: undefined }, 'Enter a valid labor cost'],
   ])(
     'rejects a missing or invalid %s before writing',
     async (_field, override, expected) => {

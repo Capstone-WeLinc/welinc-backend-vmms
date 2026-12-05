@@ -223,17 +223,6 @@ export function applyWorkOrderWorkflow(
               : 'Add inspection remarks before returning this work order to the mechanic.',
           );
       }
-      if (intent === 'APPROVE') {
-        const laborCost = progress.laborCost ?? schedule.laborCost;
-        if (
-          laborCost == null ||
-          !Number.isFinite(Number(laborCost)) ||
-          Number(laborCost) < 0
-        )
-          throw new BadRequestException(
-            'Enter a valid labor cost of zero or more before approving the maintenance log.',
-          );
-      }
       progress.approvalStatus =
         intent === 'APPROVE'
           ? 'Verified'
@@ -370,9 +359,7 @@ export function applyWorkOrderWorkflow(
         'executionItems',
         'partDetails',
         'chiefMechanic',
-        'laborCost',
         'serviceOdometerReading',
-        'laborCost',
       ])
         if (incoming[key] !== undefined) progress[key] = incoming[key];
       progress.maintenanceClass = 'PREVENTIVE';

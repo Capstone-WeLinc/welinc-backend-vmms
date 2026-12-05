@@ -67,7 +67,6 @@ describe('Maintenance remarks lifecycle', () => {
       schedule,
       {
         maintenanceRemarks: 'Changed oil and cleaned spills.',
-        laborCost: 0,
       },
       'SUBMIT',
     );
