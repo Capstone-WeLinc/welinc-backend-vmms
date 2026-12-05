@@ -284,9 +284,11 @@ export function applyWorkOrderWorkflow(
           returnedItems.map((item) => String(item.id)),
         );
         progress.mechanicReturnedItemIds = [...returnedIds];
-        progress.executionItems = records(prior.executionItems)
-          .filter((item) => returnedIds.has(String(item.id)))
-          .map((item) => ({ ...item, status: 'pending', note: '' }));
+        progress.executionItems = records(prior.executionItems).map((item) =>
+          returnedIds.has(String(item.id))
+            ? { ...item, status: 'pending', note: '' }
+            : item,
+        );
         if (isRecord(progress.partDetails)) {
           const partDetails = { ...progress.partDetails };
           for (const id of returnedIds) delete partDetails[id];
@@ -337,7 +339,11 @@ export function applyWorkOrderWorkflow(
       progress.approvalStatus = 'Unverified';
       progress.mechanicSubmitted = false;
       progress.inspectionItems = [];
-      if (!Array.isArray(progress.mechanicReturnedItemIds))
+      if (
+        !Array.isArray(progress.mechanicReturnedItemIds) &&
+        prior.approvalStatus !== 'Rejected' &&
+        prior.workflowStatus !== 'Rejected'
+      )
         progress.executionItems = [];
       if (
         (prior.workflowStatus === 'Rejected' ||
@@ -374,17 +380,7 @@ export function applyWorkOrderWorkflow(
       }
       if (intent === 'SUBMIT') {
         const items = records(progress.executionItems);
-        const returnedIds = Array.isArray(progress.mechanicReturnedItemIds)
-          ? new Set(
-              progress.mechanicReturnedItemIds.filter(
-                (id): id is string => typeof id === 'string',
-              ),
-            )
-          : null;
-        const requiredItems = returnedIds
-          ? (assignedItems ?? []).filter((item) => returnedIds.has(item.id))
-          : assignedItems;
-        validateChecklistSubmission(items, requiredItems, progress.partDetails);
+        validateChecklistSubmission(items, assignedItems, progress.partDetails);
         for (const item of items.filter((item) => item.status === 'changed')) {
           const itemId = typeof item.id === 'string' ? item.id : '';
           const partDetails = isRecord(progress.partDetails)
