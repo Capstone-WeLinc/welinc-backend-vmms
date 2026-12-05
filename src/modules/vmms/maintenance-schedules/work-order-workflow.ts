@@ -370,9 +370,7 @@ export function applyWorkOrderWorkflow(
         'executionItems',
         'partDetails',
         'chiefMechanic',
-        'laborCost',
         'serviceOdometerReading',
-        'laborCost',
       ])
         if (incoming[key] !== undefined) progress[key] = incoming[key];
       progress.maintenanceClass = 'PREVENTIVE';
