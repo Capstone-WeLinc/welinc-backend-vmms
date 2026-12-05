@@ -87,8 +87,11 @@ export class MaintenanceSchedulesController {
 
   @Roles(UserRole.OPERATIONS)
   @Post()
-  async create(@Body() body: CreateMaintenanceScheduleDto) {
-    return this.maintenanceSchedulesService.create(body);
+  async create(
+    @Body() body: CreateMaintenanceScheduleDto,
+    @Req() req: { user: ScheduleActor },
+  ) {
+    return this.maintenanceSchedulesService.create(body, req.user);
   }
 
   @Roles(UserRole.OPERATIONS)

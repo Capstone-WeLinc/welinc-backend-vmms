@@ -962,6 +962,16 @@ export class VehiclesService {
     return outcome.vehicle;
   }
 
+  async applyOdometerEvidenceInTransaction(
+    tx: Prisma.TransactionClient,
+    id: string,
+    odometer: number,
+    actor: VehicleAuditActor,
+  ) {
+    return (await this.updateOdometerInTransaction(tx, id, odometer, actor))
+      .vehicle;
+  }
+
   async findPendingVrmsOdometerReviews(cursor?: string) {
     const pageSize = 50;
     const reviews = await this.prisma.vrmsRepairOdometerReview.findMany({

@@ -9,5 +9,6 @@ import { VrmsRepairReadsModule } from '../integrations/vrms/vrms-repair-reads.mo
   imports: [SharedModule, BmsAvailabilityModule, VrmsRepairReadsModule],
   controllers: [VehiclesController],
   providers: [VehiclesService],
+  exports: [VehiclesService],
 })
 export class VehiclesModule {}

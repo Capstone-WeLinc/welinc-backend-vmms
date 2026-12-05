@@ -19,6 +19,7 @@ import { AuditController } from './audit/audit.controller';
 import { ReportsModule } from './reports/reports.module';
 import { SettingsModule } from './settings/settings.module';
 import { VrmsRepairEventsModule } from './integrations/vrms/vrms-repair-events.module';
+import { BmsOperationalHandoffsModule } from './integrations/bms/bms-operational-handoffs.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { VrmsRepairEventsModule } from './integrations/vrms/vrms-repair-events.m
     ReportsModule,
     SettingsModule,
     VrmsRepairEventsModule,
+    BmsOperationalHandoffsModule,
   ],
   controllers: [
     VmmsConfigController,

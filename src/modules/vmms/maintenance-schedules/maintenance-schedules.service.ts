@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   AccountType,
@@ -324,14 +325,28 @@ export class MaintenanceSchedulesService {
     this.assertAssignedMechanic(schedule, actor);
     const progress = this.asProgressRecord(schedule.workOrderProgress);
     const execution = asUnknownArray(progress.executionItems);
-    const changed = execution.some((raw) => {
-      const item =
-        raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-      return item.id === itemId && item.status === 'changed';
-    });
-    if (!changed)
+    const executionItem = execution.find(
+      (raw) => isRecord(raw) && raw.id === itemId,
+    );
+    const itemStatus = isRecord(executionItem)
+      ? executionItem.status
+      : undefined;
+    let allowsAttachment = itemStatus === 'changed';
+    if (itemStatus === 'checked' && schedule.checklistTemplateId) {
+      const checklistItem = await this.prisma.checklistItem.findFirst({
+        where: {
+          id: itemId,
+          checklistTemplateId: schedule.checklistTemplateId,
+        },
+        select: { requiresNote: true, requiresPhoto: true },
+      });
+      allowsAttachment =
+        checklistItem?.requiresPhoto === true ||
+        checklistItem?.requiresNote === true;
+    }
+    if (!allowsAttachment)
       throw new BadRequestException(
-        'Attachments can only be added to checklist items marked Changed.',
+        'Attachments can only be added to Changed items or Checked items that require a photo or note.',
       );
 
     const extension = extname(file.originalname).toLowerCase();
@@ -992,7 +1007,7 @@ export class MaintenanceSchedulesService {
     }
   }
 
-  async create(data: CreateMaintenanceScheduleDto) {
+  async create(data: CreateMaintenanceScheduleDto, actor?: ScheduleActor) {
     if (data.status === 'CANCELLED')
       throw new BadRequestException(
         'Create a pending schedule before cancelling it with a reason.',
@@ -1041,15 +1056,19 @@ export class MaintenanceSchedulesService {
       data,
     );
 
-    const schedule = await this.prisma
+    const scheduleId = randomUUID();
+    let schedule: Awaited<ReturnType<typeof this.prisma.maintenanceSchedule.create>>;
+    try {
+      schedule = await this.prisma
       .$transaction(async (tx) => {
         const mileage = await this.resolveMileage(
           tx,
           data,
           checklist.checklistTemplateId,
         );
-        return tx.maintenanceSchedule.create({
+        const created = await tx.maintenanceSchedule.create({
           data: {
+            id: scheduleId,
             vehicleId: data.vehicleId,
             startDate,
             targetDueDate,
@@ -1075,8 +1094,11 @@ export class MaintenanceSchedulesService {
             totalCost: normalizedCosts.totalCost ?? undefined,
           },
         });
-      })
-      .catch((error: unknown) => this.handleScheduleWriteConflict(error, data));
+        return created;
+      });
+    } catch (error) {
+      throw await this.handleScheduleWriteConflict(error, data);
+    }
 
     const costs = this.normalizeCostPayload({
       partsCost: schedule.partsCost,
@@ -1153,7 +1175,9 @@ export class MaintenanceSchedulesService {
     const { chiefMechanicId, chiefMechanic } =
       await this.resolveChiefMechanic(data);
 
-    const schedule = await this.prisma
+    let schedule: MaintenanceSchedule;
+    try {
+      schedule = await this.prisma
       .$transaction(async (tx) => {
         const previous = await tx.maintenanceSchedule.findUniqueOrThrow({
           where: { id },
@@ -1294,10 +1318,10 @@ export class MaintenanceSchedulesService {
         }
 
         return updated;
-      })
-      .catch((error: unknown) =>
-        this.handleScheduleWriteConflict(error, data, id),
-      );
+      });
+    } catch (error) {
+      throw await this.handleScheduleWriteConflict(error, data, id);
+    }
 
     // Sync vehicle status based on the new schedule status
     if (data.vehicleId && data.status) {

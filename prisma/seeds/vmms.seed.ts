@@ -1110,6 +1110,111 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     });
   }
 
+  // Add three dated service visits per truck so the maintenance history has
+  // a believable mix of routine servicing, brake repairs, and tyre work in
+  // addition to the quarterly PMS and current work-order queue.
+  for (const [index, truck] of demoFleet.entries()) {
+    const history = [
+      {
+        identity: `history-oil-change:${truck.plateNumber}`,
+        title: 'Oil Change',
+        createdDaysAgo: 82 + (index % 23),
+        priority: MaintenancePriority.MEDIUM,
+        mechanicIndex: index % mechanics.length,
+        accountType: AccountType.IN_HOUSE,
+        triggerType: MaintenanceTriggerType.ODOMETER,
+        intervalKm: 5000,
+        bufferDistanceKm: 500,
+        maintenanceClass: 'PREVENTIVE' as const,
+        partsCost: 1850 + (index % 5) * 75,
+        laborCost: 450 + (index % 3) * 100,
+        parts: [
+          {
+            checklistItem: 'Replace oil filter',
+            partsUsed: '15W-40 diesel oil and engine oil filter',
+            quantity: 1,
+            materialCost: 1850 + (index % 5) * 75,
+          },
+        ],
+      },
+      {
+        identity: `history-brake-service:${truck.plateNumber}`,
+        title: 'Brake Inspection',
+        createdDaysAgo: 205 + (index % 41),
+        priority: MaintenancePriority.HIGH,
+        mechanicIndex: (index + 4) % mechanics.length,
+        accountType:
+          index % 6 === 0 ? AccountType.OUTSOURCED : AccountType.IN_HOUSE,
+        triggerType: MaintenanceTriggerType.ODOMETER,
+        intervalKm: truck.truckSizeCategory === 'Heavy Duty' ? 15000 : 12000,
+        bufferDistanceKm: 800,
+        maintenanceClass: 'REPAIR' as const,
+        partsCost: 3200 + (index % 4) * 250,
+        laborCost: 900 + (index % 3) * 150,
+        parts: [
+          {
+            checklistItem: 'Check brake pad thickness',
+            partsUsed: 'Heavy-duty brake pad set',
+            quantity: 1,
+            materialCost: 3200 + (index % 4) * 250,
+          },
+        ],
+        outsourcedProvider: 'South Luzon Truck Center (Casa)',
+      },
+      {
+        identity: `history-tire-rotation:${truck.plateNumber}`,
+        title: 'Tire Rotation',
+        createdDaysAgo: 355 + (index % 53),
+        priority: MaintenancePriority.LOW,
+        mechanicIndex: (index + 8) % mechanics.length,
+        accountType: AccountType.IN_HOUSE,
+        triggerType: MaintenanceTriggerType.ODOMETER,
+        intervalKm: 8000,
+        bufferDistanceKm: 500,
+        maintenanceClass: 'PREVENTIVE' as const,
+        partsCost: 360,
+        laborCost: 350,
+        parts: [
+          {
+            checklistItem: 'Rotate tires according to pattern',
+            partsUsed: 'Wheel balancing weights',
+            quantity: 4,
+            materialCost: 90,
+          },
+        ],
+      },
+    ];
+
+    for (const fixture of history) {
+      scheduleFixtures.push({
+        ...fixture,
+        vehiclePlate: truck.plateNumber,
+        status: MaintenanceStatus.COMPLETED,
+      });
+    }
+  }
+
+  // Keep an upcoming odometer-triggered inspection on each truck so the
+  // estimated-due-date workflow has eligible work orders with a future
+  // odometer threshold. The estimate itself is calculated from recent fuel
+  // and odometer history by MaintenancePredictionsService.
+  for (const [index, truck] of demoFleet.entries()) {
+    scheduleFixtures.push({
+      identity: `upcoming-estimated-inspection:${truck.plateNumber}`,
+      vehiclePlate: truck.plateNumber,
+      title: 'General Inspection',
+      status: MaintenanceStatus.PENDING,
+      priority: MaintenancePriority.MEDIUM,
+      createdDaysAgo: 1 + (index % 7),
+      mechanicIndex: (index + 6) % mechanics.length,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 12000,
+      bufferDistanceKm: 1000,
+      dueOffsetKm: 1800 + (index % 7) * 500,
+    });
+  }
+
   const dayMilliseconds = 24 * 60 * 60 * 1000;
   const fixtureDate = (daysFromAnchor: number) =>
     new Date(
