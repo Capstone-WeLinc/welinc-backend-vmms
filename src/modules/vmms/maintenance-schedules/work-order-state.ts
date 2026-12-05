@@ -129,10 +129,17 @@ export function progressForClient(
     schedule.status === MaintenanceStatus.IN_PROGRESS &&
     (decision === MaintenanceApprovalStatus.REJECTED ||
       decision === MaintenanceApprovalStatus.FOR_REPAIR);
+  const returnedForRepair =
+    decision === MaintenanceApprovalStatus.FOR_REPAIR &&
+    progress.mechanicReturned === true;
   return {
     ...progress,
     workflowStatus: returned
-      ? decisionLabels[decision]
+      ? decision === MaintenanceApprovalStatus.REJECTED
+        ? 'Returned'
+        : returnedForRepair
+          ? 'Returned'
+          : decisionLabels[decision]
       : (stageLabels[schedule.status as MaintenanceStatus] ?? 'Pending'),
     approvalStatus: decisionLabels[decision],
     mechanicSubmitted:
@@ -140,7 +147,8 @@ export function progressForClient(
         ? schedule.status === MaintenanceStatus.DONE ||
           schedule.status === MaintenanceStatus.COMPLETED ||
           (schedule.status === MaintenanceStatus.IN_PROGRESS &&
-            decision === MaintenanceApprovalStatus.FOR_REPAIR)
+            decision === MaintenanceApprovalStatus.FOR_REPAIR &&
+            !returnedForRepair)
         : progress.mechanicSubmitted === true,
   };
 }
