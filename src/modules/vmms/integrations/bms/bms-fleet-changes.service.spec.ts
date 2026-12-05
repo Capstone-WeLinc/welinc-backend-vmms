@@ -142,4 +142,32 @@ describe('BmsFleetChangesService', () => {
       }),
     );
   });
+
+  it('marks a fleet change permanently rejected on HTTP 400 and filters it from retries', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(
+        new Response(null, {
+          status: url.includes('/bms/') ? 400 : 202,
+        }),
+      ),
+    );
+
+    await service.deliverPending();
+
+    expect(prisma.bmsFleetChangeEvent.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { lastErrorCode: null },
+            { lastErrorCode: { notIn: ['bms_http_400', 'vrms_http_400'] } },
+          ],
+        }),
+      }),
+    );
+    expect(prisma.bmsFleetChangeEvent.updateMany).toHaveBeenLastCalledWith({
+      where: { eventId: event.eventId, sentAt: null },
+      data: { lastErrorCode: 'bms_http_400' },
+    });
+    expect(prisma.bmsFleetChangeEvent.updateMany).toHaveBeenCalledTimes(2);
+  });
 });

@@ -21,6 +21,13 @@ const REQUEST_TIMEOUT_MS = 5_000;
 const CLAIM_LEASE_MS = 15_000;
 const RETRY_BASE_SECONDS = 30;
 const RETRY_MAX_SECONDS = 60 * 60;
+const terminalFleetChangeErrorCodes = ['bms_http_400', 'vrms_http_400'];
+const retryableFleetChangeEventFilter: Prisma.BmsFleetChangeEventWhereInput = {
+  OR: [
+    { lastErrorCode: null },
+    { lastErrorCode: { notIn: terminalFleetChangeErrorCodes } },
+  ],
+};
 
 class IntegrationResponseError extends Error {
   constructor(
@@ -74,7 +81,11 @@ export class BmsFleetChangesService {
     try {
       const now = new Date();
       const events = await this.prisma.bmsFleetChangeEvent.findMany({
-        where: { sentAt: null, nextAttemptAt: { lte: now } },
+        where: {
+          sentAt: null,
+          nextAttemptAt: { lte: now },
+          ...retryableFleetChangeEventFilter,
+        },
         orderBy: [{ occurredAt: 'asc' }, { eventId: 'asc' }],
         take: 100,
       });
@@ -91,6 +102,20 @@ export class BmsFleetChangesService {
           });
         } catch (error) {
           const errorCode = this.errorCode(error);
+          if (
+            error instanceof IntegrationResponseError &&
+            error.status === 400
+          ) {
+            await this.prisma.bmsFleetChangeEvent.updateMany({
+              where: { eventId: event.eventId, sentAt: null },
+              data: { lastErrorCode: errorCode },
+            });
+            this.logger.error(
+              `BMS fleet-change event ${event.eventId} was permanently rejected (${errorCode}); it will not be retried.`,
+            );
+            continue;
+          }
+
           const attempt = event.attempts + 1;
           const delay = Math.min(
             RETRY_BASE_SECONDS * 2 ** Math.min(attempt - 1, 10),
@@ -122,6 +147,7 @@ export class BmsFleetChangesService {
         eventId,
         sentAt: null,
         nextAttemptAt: { lte: now },
+        ...retryableFleetChangeEventFilter,
       },
       data: {
         attempts: { increment: 1 },

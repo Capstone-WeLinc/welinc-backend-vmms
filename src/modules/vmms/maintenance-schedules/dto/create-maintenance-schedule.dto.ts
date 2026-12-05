@@ -173,4 +173,5 @@ export class CreateMaintenanceScheduleDto {
 
   @IsOptional()
   work_order_progress?: unknown;
+
 }

@@ -146,7 +146,7 @@ export class BmsAvailabilityService {
     now: Date,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`
+      await tx.$executeRaw`
         SELECT pg_advisory_xact_lock(
           hashtextextended(${`bms-availability:${event.vehicleId}`}, 0)
         )

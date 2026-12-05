@@ -13,7 +13,7 @@ describe('BmsAvailabilityService', () => {
   let service: BmsAvailabilityService;
   let fetchMock: jest.SpyInstance;
   let transaction: {
-    $queryRaw: jest.Mock;
+    $executeRaw: jest.Mock;
     bmsVehicleAvailabilityEvent: {
       create: jest.Mock;
       findFirst: jest.Mock;
@@ -44,7 +44,7 @@ describe('BmsAvailabilityService', () => {
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new Error('Unexpected BMS request.'));
     transaction = {
-      $queryRaw: jest.fn().mockResolvedValue([]),
+      $executeRaw: jest.fn().mockResolvedValue(0),
       bmsVehicleAvailabilityEvent: {
         create: jest.fn(),
         findFirst: jest.fn().mockResolvedValue(null),
@@ -137,6 +137,7 @@ describe('BmsAvailabilityService', () => {
 
     await service.deliverPending();
 
+    expect(transaction.$executeRaw).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toBe(
       'https://gateway.example.invalid/bms/integrations/vmms/vehicle-availability',

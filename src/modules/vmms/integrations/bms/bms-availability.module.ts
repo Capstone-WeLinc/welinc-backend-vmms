@@ -5,7 +5,13 @@ import { BmsFleetChangesService } from './bms-fleet-changes.service';
 
 @Module({
   imports: [SharedModule],
-  providers: [BmsAvailabilityService, BmsFleetChangesService],
-  exports: [BmsAvailabilityService, BmsFleetChangesService],
+  providers: [
+    BmsAvailabilityService,
+    BmsFleetChangesService,
+  ],
+  exports: [
+    BmsAvailabilityService,
+    BmsFleetChangesService,
+  ],
 })
 export class BmsAvailabilityModule {}
