@@ -135,9 +135,15 @@ export function applyWorkOrderWorkflow(
   let status = schedule.status;
   const intent = action ?? 'SAVE';
   if (
-    !['SAVE', 'START', 'SUBMIT', 'APPROVE', 'REJECT', 'REPAIR'].includes(
-      intent as string,
-    )
+    ![
+      'SAVE',
+      'START',
+      'SUBMIT',
+      'APPROVE',
+      'REJECT',
+      'REPAIR',
+      'RETURN',
+    ].includes(intent as string)
   )
     throw new BadRequestException('Invalid workflow action.');
   if (chief) {
@@ -162,6 +168,14 @@ export function applyWorkOrderWorkflow(
     )
       throw new BadRequestException('Inspection remarks must be text.');
     const items = records(progress.inspectionItems);
+    if (
+      items.some(
+        (item) =>
+          typeof item.status !== 'string' ||
+          !['pass', 'fail', 'notChecked', 'pending'].includes(item.status),
+      )
+    )
+      throw new BadRequestException('Inspection results must be Pass, Failed, or Not Checked.');
     if (intent !== 'SAVE') {
       const execution = records(prior.executionItems);
       if (
@@ -169,7 +183,7 @@ export function applyWorkOrderWorkflow(
         !items.every(
           (item) =>
             typeof item.status === 'string' &&
-            ['pass', 'fail'].includes(item.status),
+            ['pass', 'fail', 'notChecked'].includes(item.status),
         ) ||
         execution.length !== items.length ||
         new Set(items.map((item) => item.id)).size !== items.length ||
@@ -185,6 +199,28 @@ export function applyWorkOrderWorkflow(
         throw new BadRequestException(
           'Every inspection item must pass before completion.',
         );
+      if (intent === 'REPAIR' && !items.some((item) => item.status === 'fail'))
+        throw new BadRequestException(
+          'At least one failed inspection item is required before sending this work order for repair.',
+        );
+      if (intent === 'REPAIR' && items.some((item) => item.status === 'notChecked'))
+        throw new BadRequestException(
+          'Return an inspection with unchecked items so the mechanic can complete the unfinished work.',
+        );
+      if (intent === 'RETURN' && !items.some((item) => item.status === 'notChecked'))
+        throw new BadRequestException(
+          'At least one unchecked inspection item is required before returning this work order.',
+        );
+      if (['REPAIR', 'RETURN', 'REJECT'].includes(intent as string)) {
+        const remarks =
+          typeof progress.inspectorRemarks === 'string'
+            ? progress.inspectorRemarks.trim()
+            : '';
+        if (!remarks)
+          throw new BadRequestException(
+            'Add inspection remarks before returning this work order to the mechanic.',
+          );
+      }
       if (intent === 'APPROVE') {
         const laborCost = progress.laborCost ?? schedule.laborCost;
         if (
@@ -200,26 +236,52 @@ export function applyWorkOrderWorkflow(
         intent === 'APPROVE'
           ? 'Verified'
           : intent === 'REJECT'
+            || intent === 'RETURN'
             ? 'Rejected'
             : 'For Repair';
       progress.workflowStatus =
         intent === 'APPROVE'
           ? 'Completed'
-          : intent === 'REJECT'
-            ? 'Rejected'
-            : 'For Repair';
+          : intent === 'REPAIR'
+            ? 'For Repair'
+            : 'Returned';
+      const priorHistory = Array.isArray(prior.inspectionHistory)
+        ? prior.inspectionHistory
+        : [];
+      progress.inspectionHistory = [
+        ...priorHistory,
+        {
+          outcome:
+            intent === 'APPROVE'
+              ? 'PASS'
+              : intent === 'REPAIR'
+                ? 'FAILED'
+                : items.some((item) => item.status === 'notChecked')
+                  ? 'NOT_CHECKED'
+                  : 'REJECTED',
+          items: items.map((item) => ({
+            id: item.id,
+            label: item.label,
+            status: item.status,
+            note: typeof item.note === 'string' ? item.note : '',
+          })),
+          remarks:
+            typeof progress.inspectorRemarks === 'string'
+              ? progress.inspectorRemarks.trim()
+              : '',
+          actorId: actor.sub,
+          reviewedAt: new Date().toISOString(),
+        },
+      ];
       if (intent === 'REJECT') {
         const rejectionRemarks =
           typeof progress.inspectorRemarks === 'string'
             ? progress.inspectorRemarks.trim()
             : '';
-        if (!rejectionRemarks)
-          throw new BadRequestException(
-            'Add rejection remarks before returning this work order to the mechanic.',
-          );
         progress.rejectionRemarks = rejectionRemarks;
       }
-      progress.mechanicSubmitted = intent !== 'REJECT';
+      progress.mechanicReturned = intent === 'REPAIR' || intent === 'RETURN' || intent === 'REJECT';
+      progress.mechanicSubmitted = intent === 'APPROVE';
       status =
         intent === 'APPROVE'
           ? MaintenanceStatus.COMPLETED
@@ -227,7 +289,7 @@ export function applyWorkOrderWorkflow(
     }
   } else {
     if (
-      ['APPROVE', 'REJECT', 'REPAIR'].includes(intent as string) ||
+      ['APPROVE', 'REJECT', 'REPAIR', 'RETURN'].includes(intent as string) ||
       incoming.workflowStatus === 'Completed' ||
       incoming.approvalStatus === 'Verified'
     )
@@ -241,11 +303,14 @@ export function applyWorkOrderWorkflow(
       if (startDateError) throw new BadRequestException(startDateError);
       if (
         !['PENDING', 'DUE', 'OVERDUE'].includes(schedule.status) &&
-        prior.workflowStatus !== 'Rejected'
+        !['Rejected', 'Returned', 'For Repair'].includes(
+          String(prior.workflowStatus),
+        )
       )
         throw new BadRequestException('This work order has already started.');
       status = MaintenanceStatus.IN_PROGRESS;
       delete progress.overdueFromStatus;
+      delete progress.mechanicReturned;
       progress.workflowStatus = 'In Progress';
       progress.approvalStatus = 'Unverified';
       progress.mechanicSubmitted = false;
@@ -260,7 +325,9 @@ export function applyWorkOrderWorkflow(
     } else {
       if (
         (status !== MaintenanceStatus.IN_PROGRESS && !overdueInProgress) ||
-        prior.workflowStatus === 'Rejected'
+        ['Rejected', 'Returned', 'For Repair'].includes(
+          String(prior.workflowStatus),
+        )
       )
         throw new BadRequestException(
           'Start work before updating the checklist.',
@@ -272,6 +339,7 @@ export function applyWorkOrderWorkflow(
         'maintenanceClass',
         'laborCost',
         'serviceOdometerReading',
+        'laborCost',
       ])
         if (incoming[key] !== undefined) progress[key] = incoming[key];
       if (incoming.maintenanceRemarks !== undefined) {
@@ -315,6 +383,8 @@ export function applyWorkOrderWorkflow(
         progress.workflowStatus = 'Done';
         progress.approvalStatus = 'Unverified';
         progress.mechanicSubmitted = true;
+        delete progress.mechanicReturned;
+        progress.rejectionRemarks = '';
         progress.inspectionItems = items.map((item) => ({
           id: item.id,
           label: item.label,

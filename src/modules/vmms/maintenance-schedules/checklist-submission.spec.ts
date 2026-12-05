@@ -1,5 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
-import { MaintenanceSchedule, MaintenanceStatus } from '@prisma/client';
+import {
+  MaintenanceApprovalStatus,
+  MaintenanceSchedule,
+  MaintenanceStatus,
+} from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
 import { VrmsRepairReferralsService } from '../integrations/vrms/vrms-repair-referrals.service';
 import { MaintenanceSchedulesService } from './maintenance-schedules.service';
@@ -23,6 +27,7 @@ const schedule = {
   id: 'schedule-1',
   vehicleId: 'ABC123',
   status: MaintenanceStatus.IN_PROGRESS,
+  startDate: new Date(),
   assignedMechanicId: actor.sub,
   assignedMechanic: 'Mechanic One',
   chiefMechanicId: 'chief-1',
@@ -179,6 +184,173 @@ describe('checklist completion requirement', () => {
   });
 });
 
+describe('inspection return workflow', () => {
+  const chief = {
+    sub: 'chief-1',
+    system: 'VMMS',
+    roles: [{ role: 'CHIEF_MECHANIC', system: 'VMMS' }],
+  };
+  const reviewSchedule = {
+    ...schedule,
+    status: MaintenanceStatus.DONE,
+    approvalStatus: MaintenanceApprovalStatus.UNVERIFIED,
+    workOrderProgress: {
+      workflowStatus: 'Done',
+      mechanicSubmitted: true,
+      executionItems: checked,
+      inspectionItems: assigned.map((item) => ({
+        id: item.id,
+        label: item.text,
+        status: 'pending',
+      })),
+    },
+  } as MaintenanceSchedule;
+
+  it('keeps Failed and Not Checked separate and appends every review cycle', () => {
+    const failed = applyWorkOrderWorkflow(
+      reviewSchedule,
+      {
+        inspectionItems: [
+          { ...checked[0], status: 'fail', note: 'Brake pad worn.' },
+          { ...checked[1], status: 'pass' },
+        ],
+        inspectorRemarks: 'Replace the brake pad.',
+      },
+      'REPAIR',
+      chief,
+      assigned,
+    );
+
+    expect(failed.status).toBe(MaintenanceStatus.IN_PROGRESS);
+    expect(failed.progress.approvalStatus).toBe('For Repair');
+    expect(failed.progress.mechanicReturned).toBe(true);
+    expect(failed.progress.mechanicSubmitted).toBe(false);
+    expect(failed.progress.inspectionHistory).toEqual([
+      expect.objectContaining({
+        outcome: 'FAILED',
+        remarks: 'Replace the brake pad.',
+        actorId: chief.sub,
+        items: expect.arrayContaining([
+          expect.objectContaining({ id: 'oil', status: 'fail' }),
+        ]),
+      }),
+    ]);
+
+    const mechanicSchedule = {
+      ...reviewSchedule,
+      status: failed.status,
+      workOrderProgress: failed.progress,
+      approvalStatus: MaintenanceApprovalStatus.FOR_REPAIR,
+    } as MaintenanceSchedule;
+    const started = applyWorkOrderWorkflow(
+      mechanicSchedule,
+      {},
+      'START',
+      actor,
+      assigned,
+    );
+    const resubmitted = applyWorkOrderWorkflow(
+      {
+        ...reviewSchedule,
+        status: started.status,
+        workOrderProgress: started.progress,
+        approvalStatus: MaintenanceApprovalStatus.UNVERIFIED,
+      } as MaintenanceSchedule,
+      { executionItems: checked },
+      'SUBMIT',
+      actor,
+      assigned,
+    );
+    const unchecked = applyWorkOrderWorkflow(
+      {
+        ...reviewSchedule,
+        status: resubmitted.status,
+        workOrderProgress: resubmitted.progress,
+        approvalStatus: MaintenanceApprovalStatus.UNVERIFIED,
+      } as MaintenanceSchedule,
+      {
+        inspectionItems: [
+          { ...checked[0], status: 'notChecked', note: 'Work is incomplete.' },
+          { ...checked[1], status: 'pass' },
+        ],
+        inspectorRemarks: 'Finish the remaining maintenance before inspection.',
+      },
+      'RETURN',
+      chief,
+      assigned,
+    );
+
+    expect(unchecked.status).toBe(MaintenanceStatus.IN_PROGRESS);
+    expect(unchecked.progress.workflowStatus).toBe('Returned');
+    expect(unchecked.progress.approvalStatus).toBe('Rejected');
+    expect(unchecked.progress.mechanicSubmitted).toBe(false);
+    expect(unchecked.progress.inspectionHistory).toEqual([
+      expect.objectContaining({
+        outcome: 'FAILED',
+        remarks: 'Replace the brake pad.',
+      }),
+      expect.objectContaining({
+        outcome: 'NOT_CHECKED',
+        remarks: 'Finish the remaining maintenance before inspection.',
+        actorId: chief.sub,
+      }),
+    ]);
+  });
+
+  it('requires remarks for Failed and Not Checked outcomes', () => {
+    for (const [action, status] of [
+      ['REPAIR', 'fail'],
+      ['RETURN', 'notChecked'],
+    ]) {
+      expect(() =>
+        applyWorkOrderWorkflow(
+          reviewSchedule,
+          {
+            inspectionItems: [
+              { ...checked[0], status },
+              { ...checked[1], status: 'pass' },
+            ],
+            inspectorRemarks: ' ',
+          },
+          action,
+          chief,
+          assigned,
+        ),
+      ).toThrow('Add inspection remarks');
+    }
+  });
+
+  it('does not allow approval when any item is Not Checked', () => {
+    expect(() =>
+      applyWorkOrderWorkflow(
+        reviewSchedule,
+        {
+          inspectionItems: [
+            { ...checked[0], status: 'notChecked' },
+            { ...checked[1], status: 'pass' },
+          ],
+          inspectorRemarks: 'Work remains incomplete.',
+        },
+        'APPROVE',
+        chief,
+        assigned,
+      ),
+    ).toThrow('Every inspection item must pass');
+  });
+
+  it('does not allow the mechanic to issue the chief mechanic return action', () => {
+    expect(() =>
+      applyWorkOrderWorkflow(
+        reviewSchedule,
+        {},
+        'RETURN',
+        actor,
+        assigned,
+      ),
+    ).toThrow('Only the assigned chief mechanic can approve completion.');
+  });
+});
+
 describe('submission through MaintenanceSchedulesService', () => {
   let service: MaintenanceSchedulesService;
   const prisma = {
@@ -258,7 +430,7 @@ describe('submission through MaintenanceSchedulesService', () => {
 
     const result = await serviceWithReferrals.updateProgress(
       schedule.id,
-      { action: 'REPAIR' },
+      { action: 'REPAIR', inspectorRemarks: 'Brake issue found.' },
       {
         sub: 'chief-1',
         system: 'VMMS',
@@ -410,6 +582,82 @@ describe('submission through MaintenanceSchedulesService', () => {
       ],
       skipDuplicates: true,
     });
+  });
+
+  it('returns unchecked inspections to the assigned mechanic and persists history', async () => {
+    const inspectionSchedule = {
+      ...schedule,
+      status: MaintenanceStatus.DONE,
+      approvalStatus: MaintenanceApprovalStatus.UNVERIFIED,
+      chiefMechanicId: 'chief-1',
+      chiefMechanic: 'Chief One',
+      workOrderProgress: {
+        workflowStatus: 'Done',
+        mechanicSubmitted: true,
+        executionItems: checked,
+        inspectionItems: assigned.map((item) => ({
+          id: item.id,
+          label: item.text,
+          status: 'pending',
+        })),
+      },
+    } as MaintenanceSchedule;
+    prisma.maintenanceSchedule.findFirst.mockResolvedValue(inspectionSchedule);
+    prisma.maintenanceSchedule.update.mockImplementation(async ({ data }) => ({
+      ...inspectionSchedule,
+      ...data,
+    }));
+    jest
+      .spyOn(service as any, 'syncVehicleStatus')
+      .mockResolvedValue(undefined);
+
+    const result = await service.updateProgress(
+      schedule.id,
+      {
+        action: 'RETURN',
+        inspectionItems: [
+          { ...checked[0], status: 'notChecked', note: 'Work is incomplete.' },
+          { ...checked[1], status: 'pass' },
+        ],
+        inspectorRemarks: 'Complete the unfinished maintenance.',
+      },
+      {
+        sub: 'chief-1',
+        system: 'VMMS',
+        roles: [{ role: 'CHIEF_MECHANIC', system: 'VMMS' }],
+      },
+    );
+
+    expect(result.status).toBe(MaintenanceStatus.IN_PROGRESS);
+    expect(result.workOrderProgress).toMatchObject({
+      workflowStatus: 'Returned',
+      approvalStatus: 'Rejected',
+      mechanicSubmitted: false,
+      inspectionHistory: [
+        expect.objectContaining({
+          outcome: 'NOT_CHECKED',
+          remarks: 'Complete the unfinished maintenance.',
+        }),
+      ],
+    });
+    expect(prisma.maintenanceSchedule.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: MaintenanceStatus.IN_PROGRESS,
+          approvalStatus: MaintenanceApprovalStatus.REJECTED,
+        }),
+      }),
+    );
+    expect(prisma.notification.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: [
+          expect.objectContaining({
+            userId: actor.sub,
+            title: 'Work order returned for additional maintenance',
+          }),
+        ],
+      }),
+    );
   });
 
   it('does not generate a second log number when a rejected work order is resubmitted', async () => {

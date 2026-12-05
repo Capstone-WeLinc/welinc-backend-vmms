@@ -2941,14 +2941,17 @@ export class MaintenanceSchedulesService {
         } else if (
           action === 'APPROVE' ||
           action === 'REJECT' ||
-          action === 'REPAIR'
+          action === 'REPAIR' ||
+          action === 'RETURN'
         ) {
           const decisionLabel =
             action === 'APPROVE'
               ? 'approved'
-              : action === 'REJECT'
-                ? 'returned for correction'
-                : 'transferred for repair';
+              : action === 'REPAIR'
+                ? 'transferred for repair'
+                : action === 'RETURN'
+                  ? 'returned for additional maintenance'
+                  : 'returned for correction';
           const inspectorRemarks =
             typeof progressRecord.inspectorRemarks === 'string'
               ? progressRecord.inspectorRemarks.trim()
@@ -2961,9 +2964,11 @@ export class MaintenanceSchedulesService {
               title:
                 action === 'APPROVE'
                   ? 'Work order approved'
-                  : action === 'REJECT'
-                    ? 'Work order returned for correction'
-                    : 'Work order transferred for repair',
+                  : action === 'REPAIR'
+                    ? 'Work order transferred for repair'
+                    : action === 'RETURN'
+                      ? 'Work order returned for additional maintenance'
+                      : 'Work order returned for correction',
               message: `${workOrder} (${updated.vehicleId}) was ${decisionLabel} by the Chief Mechanic.${inspectorRemarks ? ` Remarks: ${inspectorRemarks}` : ''}`,
               type: action === 'APPROVE' ? 'info' : 'warning',
               dedupeKeyPrefix: `work-order-review:${updated.id}:${action.toLowerCase()}:${updated.updatedAt.getTime()}`,
