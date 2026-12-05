@@ -99,6 +99,7 @@ describe('maintenance notifications', () => {
         title: 'Oil service',
         workOrderNumber: 'WO-1024',
         chiefMechanicId: 'chief',
+        assignedMechanicId: 'mechanic',
         workOrderProgress: {
           overdueAt: new Date(Date.now() - 8 * 86_400_000).toISOString(),
         },
@@ -153,8 +154,14 @@ describe('maintenance notifications', () => {
       person('chief-b', ['CHIEF_MECHANIC']),
       person('admin', ['ADMIN']),
       person('ops', ['OPERATIONS']),
+      person('mech-a', ['MECHANIC']),
+      person('mech-b', ['MECHANIC']),
     ];
-    const run = async (daysOverdue: number, chiefMechanicId: string | null) => {
+    const run = async (
+      daysOverdue: number,
+      chiefMechanicId: string | null,
+      assignedMechanicId: string | null = null,
+    ) => {
       const { service, prisma } = make();
       const withNotifications = Object.assign(prisma, {
         vmmsPerson: { findMany: jest.fn().mockResolvedValue(people) },
@@ -167,6 +174,7 @@ describe('maintenance notifications', () => {
           workOrderNumber: 'WO-1',
           status: 'OVERDUE',
           chiefMechanicId,
+          assignedMechanicId,
           workOrderProgress: null,
           targetDueDate: new Date(Date.now() - (daysOverdue + 0.5) * DAY),
           updatedAt: new Date(),
@@ -191,6 +199,19 @@ describe('maintenance notifications', () => {
         'chief-a',
         'ops',
       ]);
+    });
+    it('tells only the assigned mechanic at day 7, never every mechanic', async () => {
+      const rows = await run(7, 'chief-a', 'mech-b');
+      expect(to(rows, 'Critical maintenance escalation')).toEqual([
+        'admin',
+        'chief-a',
+        'mech-b',
+        'ops',
+      ]);
+    });
+    it('tells no mechanic before day 7', async () => {
+      const rows = await run(3, 'chief-a', 'mech-a');
+      expect(rows.map((r) => r.userId)).not.toContain('mech-a');
     });
     it('tells only the owning chief of the day 1 follow-up', async () => {
       const rows = await run(1, 'chief-b');
