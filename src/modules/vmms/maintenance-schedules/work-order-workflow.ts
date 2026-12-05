@@ -275,6 +275,26 @@ export function applyWorkOrderWorkflow(
           reviewedAt: new Date().toISOString(),
         },
       ];
+      if (intent === 'REPAIR' || intent === 'RETURN') {
+        const returnedStatus = intent === 'REPAIR' ? 'fail' : 'notChecked';
+        const returnedItems = items.filter(
+          (item) => item.status === returnedStatus,
+        );
+        const returnedIds = new Set(
+          returnedItems.map((item) => String(item.id)),
+        );
+        progress.mechanicReturnedItemIds = [...returnedIds];
+        progress.executionItems = records(prior.executionItems)
+          .filter((item) => returnedIds.has(String(item.id)))
+          .map((item) => ({ ...item, status: 'pending', note: '' }));
+        if (isRecord(progress.partDetails)) {
+          const partDetails = { ...progress.partDetails };
+          for (const id of returnedIds) delete partDetails[id];
+          progress.partDetails = partDetails;
+        }
+      } else if (intent === 'APPROVE') {
+        delete progress.mechanicReturnedItemIds;
+      }
       if (intent === 'REJECT') {
         const rejectionRemarks =
           typeof progress.inspectorRemarks === 'string'
@@ -317,6 +337,8 @@ export function applyWorkOrderWorkflow(
       progress.approvalStatus = 'Unverified';
       progress.mechanicSubmitted = false;
       progress.inspectionItems = [];
+      if (!Array.isArray(progress.mechanicReturnedItemIds))
+        progress.executionItems = [];
       if (
         (prior.workflowStatus === 'Rejected' ||
           prior.approvalStatus === 'Rejected') &&
@@ -352,7 +374,17 @@ export function applyWorkOrderWorkflow(
       }
       if (intent === 'SUBMIT') {
         const items = records(progress.executionItems);
-        validateChecklistSubmission(items, assignedItems, progress.partDetails);
+        const returnedIds = Array.isArray(progress.mechanicReturnedItemIds)
+          ? new Set(
+              progress.mechanicReturnedItemIds.filter(
+                (id): id is string => typeof id === 'string',
+              ),
+            )
+          : null;
+        const requiredItems = returnedIds
+          ? (assignedItems ?? []).filter((item) => returnedIds.has(item.id))
+          : assignedItems;
+        validateChecklistSubmission(items, requiredItems, progress.partDetails);
         for (const item of items.filter((item) => item.status === 'changed')) {
           const itemId = typeof item.id === 'string' ? item.id : '';
           const partDetails = isRecord(progress.partDetails)
