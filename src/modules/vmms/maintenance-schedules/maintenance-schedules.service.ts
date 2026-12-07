@@ -614,6 +614,42 @@ export class MaintenanceSchedulesService {
     return validateScheduleMileage(mileageData, previous, vehicle?.odometer);
   }
 
+  private async lockActiveVehicleForSchedule(
+    tx: Prisma.TransactionClient,
+    requestedPlate: string,
+  ): Promise<{ id: string; plateNumber: string }> {
+    const where = {
+      plateNumber: {
+        equals: requestedPlate.trim(),
+        mode: 'insensitive' as const,
+      },
+      deletedAt: null,
+      isActive: true,
+    };
+    const vehicle = await tx.vehicle.findFirst({
+      where,
+      select: { id: true, plateNumber: true },
+    });
+    if (!vehicle)
+      throw new BadRequestException('Select an active registered truck.');
+
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`vehicle:${vehicle.id}`}, 0))
+    `;
+
+    const currentVehicle = await tx.vehicle.findFirst({
+      where: { ...where, id: vehicle.id },
+      select: { id: true, plateNumber: true },
+    });
+    if (!currentVehicle) {
+      throw new ConflictException(
+        'The selected truck changed while the schedule was being saved. Refresh and retry.',
+      );
+    }
+
+    return currentVehicle;
+  }
+
   private async resolveChecklistTemplate(
     db: Pick<Prisma.TransactionClient, 'checklistTemplate'>,
     data: CreateMaintenanceScheduleDto,
@@ -1061,15 +1097,23 @@ export class MaintenanceSchedulesService {
     try {
       schedule = await this.prisma
       .$transaction(async (tx) => {
+        const selectedVehicle = await this.lockActiveVehicleForSchedule(
+          tx,
+          data.vehicleId,
+        );
+        const scheduleData = {
+          ...data,
+          vehicleId: selectedVehicle.plateNumber,
+        };
         const mileage = await this.resolveMileage(
           tx,
-          data,
+          scheduleData,
           checklist.checklistTemplateId,
         );
         const created = await tx.maintenanceSchedule.create({
           data: {
             id: scheduleId,
-            vehicleId: data.vehicleId,
+            vehicleId: selectedVehicle.plateNumber,
             startDate,
             targetDueDate,
             status: data.status ?? MaintenanceStatus.PENDING,
@@ -1182,6 +1226,16 @@ export class MaintenanceSchedulesService {
         const previous = await tx.maintenanceSchedule.findUniqueOrThrow({
           where: { id },
         });
+        const vehicleChanged =
+          data.vehicleId.trim().toUpperCase() !==
+          previous.vehicleId.trim().toUpperCase();
+        const selectedVehicle = vehicleChanged
+          ? await this.lockActiveVehicleForSchedule(tx, data.vehicleId)
+          : null;
+        const scheduleData = {
+          ...data,
+          vehicleId: selectedVehicle?.plateNumber ?? previous.vehicleId,
+        };
 
         this.assertScheduleOpen(previous);
         if (
@@ -1233,32 +1287,32 @@ export class MaintenanceSchedulesService {
             'The schedule start date cannot change after work has started.',
           );
         }
-        await this.assertNoPendingDuplicate(tx, data, id);
+        await this.assertNoPendingDuplicate(tx, scheduleData, id);
         const checklist = await this.resolveChecklistTemplate(
           tx,
-          data,
+          scheduleData,
           previous,
         );
         const mileage = await this.resolveMileage(
           tx,
-          data,
+          scheduleData,
           checklist.checklistTemplateId,
           previous,
         );
         const outsourcedProvider = await this.resolveOutsourcedProvider(
           tx,
-          data,
+          scheduleData,
           previous,
         );
         const updated = await tx.maintenanceSchedule.update({
           where: { id, status: previous.status, updatedAt: previous.updatedAt },
           data: {
-            vehicleId: data.vehicleId,
+            vehicleId: scheduleData.vehicleId,
             startDate,
             targetDueDate,
             status: data.status ?? MaintenanceStatus.PENDING,
             priority: data.priority ?? previous.priority,
-            ...(await this.resolveAssignedMechanic(data)),
+            ...(await this.resolveAssignedMechanic(scheduleData)),
             chiefMechanicId: chiefMechanicId ?? previous.chiefMechanicId,
             chiefMechanic: chiefMechanic ?? previous.chiefMechanic,
             accountType:
@@ -2872,6 +2926,12 @@ export class MaintenanceSchedulesService {
 
     const { schedule, nextSchedule } = await this.prisma
       .$transaction(async (tx) => {
+        const recurrenceVehicle =
+          action === 'APPROVE' &&
+          (accessible.triggerType === MaintenanceTriggerType.ODOMETER ||
+            accessible.triggerType === MaintenanceTriggerType.TIME)
+            ? await this.lockActiveVehicleForSchedule(tx, accessible.vehicleId)
+            : undefined;
         if (action === 'SUBMIT') {
           const odometerToRecord = serviceOdometer;
           if (typeof odometerToRecord !== 'number') {
@@ -2960,7 +3020,11 @@ export class MaintenanceSchedulesService {
         }
         let nextSchedule: MaintenanceSchedule | null = null;
         if (workflow.status === MaintenanceStatus.COMPLETED) {
-          nextSchedule = await this.createNextRecurringSchedule(tx, updated);
+          nextSchedule = await this.createNextRecurringSchedule(
+            tx,
+            updated,
+            recurrenceVehicle,
+          );
         }
         if (action === 'REPAIR' && this.repairReferrals) {
           await this.repairReferrals.createFromWorkOrder(
@@ -3608,6 +3672,7 @@ export class MaintenanceSchedulesService {
   private async createNextRecurringSchedule(
     tx: Prisma.TransactionClient,
     schedule: MaintenanceSchedule,
+    lockedVehicle?: { id: string; plateNumber: string },
   ): Promise<MaintenanceSchedule | null> {
     if (schedule.status !== MaintenanceStatus.COMPLETED || schedule.deletedAt)
       return null;
@@ -3622,8 +3687,11 @@ export class MaintenanceSchedulesService {
       where: { previousScheduleId: schedule.id },
     });
     if (existing) return existing;
+    const selectedVehicle =
+      lockedVehicle ??
+      (await this.lockActiveVehicleForSchedule(tx, schedule.vehicleId));
     await this.assertNoPendingDuplicate(tx, {
-      vehicleId: schedule.vehicleId,
+      vehicleId: selectedVehicle.plateNumber,
       title: schedule.title,
     });
 
@@ -3637,7 +3705,7 @@ export class MaintenanceSchedulesService {
     }
     const vehicle = await tx.vehicle.findFirst({
       where: {
-        plateNumber: schedule.vehicleId,
+        id: selectedVehicle.id,
         isActive: true,
         deletedAt: null,
       },
@@ -3709,7 +3777,7 @@ export class MaintenanceSchedulesService {
     };
     const timeFields = timeRecurring
       ? validateTimeSchedule({
-          vehicleId: schedule.vehicleId,
+          vehicleId: selectedVehicle.plateNumber,
           title: schedule.title,
           triggerType: MaintenanceTriggerType.TIME,
           timeIntervalValue: timeInterval.value,
@@ -3722,7 +3790,7 @@ export class MaintenanceSchedulesService {
       where: { previousScheduleId: schedule.id },
       update: {},
       create: {
-        vehicleId: schedule.vehicleId,
+        vehicleId: selectedVehicle.plateNumber,
         title: schedule.title,
         status: MaintenanceStatus.PENDING,
         priority: schedule.priority,

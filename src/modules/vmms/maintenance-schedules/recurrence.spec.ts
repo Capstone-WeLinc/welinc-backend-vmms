@@ -36,6 +36,7 @@ describe('Next maintenance cycle after approval', () => {
   let tx: any;
   beforeEach(() => {
     tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       $queryRaw: jest.fn().mockResolvedValue([]),
       notification: {
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -66,9 +67,14 @@ describe('Next maintenance cycle after approval', () => {
         ]),
       },
       vehicle: {
-        findFirst: jest
-          .fn()
-          .mockResolvedValue({ odometer: 26000, garageId: 'garage' }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'vehicle-1',
+          plateNumber: 'ABC123',
+          isActive: true,
+          deletedAt: null,
+          odometer: 26000,
+          garageId: 'garage',
+        }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       $transaction: jest
@@ -88,6 +94,7 @@ describe('Next maintenance cycle after approval', () => {
 
   it('uses the Philippine completion day as the reference and adds one interval', async () => {
     const next = await recur(service, tx);
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     expect(next.startReferenceDate.toISOString()).toBe(
       '2026-01-31T00:00:00.000Z',
     );
@@ -117,6 +124,10 @@ describe('Next maintenance cycle after approval', () => {
   });
   it('uses the submitted reading for the threshold and the master reading for the next cycle', async () => {
     tx.vehicle.findFirst.mockResolvedValue({
+      id: 'vehicle-1',
+      plateNumber: 'ABC123',
+      isActive: true,
+      deletedAt: null,
       odometer: 26000,
       garageId: 'garage',
     });
@@ -130,6 +141,10 @@ describe('Next maintenance cycle after approval', () => {
   });
   it('rejects a master reading behind the submitted service reading', async () => {
     tx.vehicle.findFirst.mockResolvedValue({
+      id: 'vehicle-1',
+      plateNumber: 'ABC123',
+      isActive: true,
+      deletedAt: null,
       odometer: 24000,
       garageId: 'garage',
     });
@@ -142,6 +157,10 @@ describe('Next maintenance cycle after approval', () => {
   });
   it('refuses to invent a missing odometer reading', async () => {
     tx.vehicle.findFirst.mockResolvedValue({
+      id: 'vehicle-1',
+      plateNumber: 'ABC123',
+      isActive: true,
+      deletedAt: null,
       odometer: null,
       garageId: 'garage',
     });
@@ -202,6 +221,9 @@ describe('Next maintenance cycle after approval', () => {
       expect.objectContaining({
         data: expect.objectContaining({ completedAt: expect.any(Date) }),
       }),
+    );
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.maintenanceSchedule.update.mock.invocationCallOrder[0],
     );
     expect(tx.vehicle.updateMany).not.toHaveBeenCalled();
     expect(tx.$transaction).toHaveBeenCalledTimes(1);

@@ -29,7 +29,13 @@ describe('Pending schedule uniqueness', () => {
     });
   beforeEach(() => {
     prisma = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       $queryRaw: jest.fn().mockResolvedValue([]),
+      vehicle: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ id: 'vehicle-1', plateNumber: 'ABC123' }),
+      },
       checklistTemplate: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -89,6 +95,48 @@ describe('Pending schedule uniqueness', () => {
     expect(query.sql).toContain('LOWER(BTRIM(title)) = LOWER(BTRIM(?))');
     expect(query.values).toEqual([input.vehicleId, input.title]);
     expect(prisma.maintenanceSchedule.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks and canonicalizes the registered vehicle before creating a schedule', async () => {
+    await service.create(input);
+
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.maintenanceSchedule.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ vehicleId: 'ABC123' }),
+      }),
+    );
+  });
+
+  it('rejects schedule creation when the selected plate changes while waiting for its lock', async () => {
+    prisma.vehicle.findFirst
+      .mockResolvedValueOnce({ id: 'vehicle-1', plateNumber: 'ABC123' })
+      .mockResolvedValueOnce(null);
+
+    await expect(service.create(input)).rejects.toThrow(
+      'The selected truck changed while the schedule was being saved.',
+    );
+
+    expect(prisma.maintenanceSchedule.create).not.toHaveBeenCalled();
+  });
+
+  it('locks and resolves a registered vehicle when changing a schedule truck', async () => {
+    prisma.vehicle.findFirst.mockResolvedValue({
+      id: 'vehicle-2',
+      plateNumber: 'XYZ789',
+    });
+
+    await service.update(previous.id, {
+      ...input,
+      vehicleId: 'XYZ789',
+    });
+
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.maintenanceSchedule.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ vehicleId: 'XYZ789' }),
+      }),
+    );
   });
 
   it('allows editing the same Pending schedule by excluding its own ID', async () => {
