@@ -223,6 +223,72 @@ describe('VehiclesService garage branch assignment', () => {
     });
   });
 
+  it('updates maintenance schedule plate references in the vehicle transaction', async () => {
+    const previous = {
+      plateNumber: 'OLD 1234',
+      make: 'Isuzu',
+      model: 'Elf',
+      year: 2022,
+      engineType: 'Diesel',
+      truckSizeCategory: 'Light Duty',
+      capacity: 0,
+      garageId: 'garage-1',
+      status: 'AVAILABLE',
+      isActive: true,
+    };
+    prisma.vehicle.findUnique.mockResolvedValue(previous);
+    prisma.vehicle.update.mockImplementation(({ data }) => ({
+      ...previous,
+      ...data,
+      plateNumber: data.plateNumber,
+      garage: { id: 'garage-1', name: 'Marikina' },
+    }));
+
+    await service.update(
+      'vehicle-1',
+      { plateNumber: 'NEW 5678' },
+      { sub: 'operations-user', email: 'operations@example.test' },
+    );
+
+    expect(prisma.maintenanceSchedule.updateMany).toHaveBeenCalledWith({
+      where: { vehicleId: 'OLD 1234' },
+      data: { vehicleId: 'NEW 5678' },
+    });
+  });
+
+  it('prevents a generic vehicle update from overriding an open repair status', async () => {
+    prisma.vehicle.findUnique.mockResolvedValue({
+      plateNumber: 'ABC 1234',
+      make: 'Isuzu',
+      model: 'Elf',
+      year: 2022,
+      engineType: 'Diesel',
+      truckSizeCategory: 'Light Duty',
+      capacity: 0,
+      garageId: 'garage-1',
+      status: 'UNDER_REPAIR',
+      isActive: true,
+    });
+    prisma.vrmsRepairIntegrationState.findFirst.mockResolvedValue({
+      repairTicketId: 'ticket-1',
+      repairTicketNumber: 'VR-2046-0012',
+    });
+
+    await expect(
+      service.update(
+        'vehicle-1',
+        { status: 'AVAILABLE' },
+        { sub: 'operations-user', email: 'operations@example.test' },
+      ),
+    ).rejects.toThrow(
+      new ConflictException(
+        'Cannot change the vehicle status while VRMS repair ticket VR-2046-0012 is open.',
+      ),
+    );
+
+    expect(prisma.vehicle.update).not.toHaveBeenCalled();
+  });
+
   it('prevents deactivation while the vehicle has an open VRMS repair', async () => {
     prisma.vehicle.findUnique.mockResolvedValue({
       plateNumber: 'ABC 1234',
