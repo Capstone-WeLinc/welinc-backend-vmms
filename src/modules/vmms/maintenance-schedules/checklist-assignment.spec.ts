@@ -29,7 +29,13 @@ describe('Schedule checklist assignment', () => {
       updatedAt: new Date(),
     };
     db = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       $queryRaw: jest.fn().mockResolvedValue([]),
+      vehicle: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ id: 'vehicle-1', plateNumber: 'ABC123' }),
+      },
       checklistTemplate: { findMany: jest.fn().mockResolvedValue([template]) },
       mechanic: {
         findMany: jest

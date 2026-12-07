@@ -7,6 +7,7 @@ import {
 import {
   MaintenanceStatus,
   Prisma,
+  VehicleStatus,
   VrmsRepairIntegrationStatus,
   VrmsRepairOdometerReviewStatus,
 } from '@prisma/client';
@@ -884,6 +885,16 @@ export class VehiclesService {
           },
         });
         if (!previous) throw new NotFoundException('Vehicle not found.');
+        if (
+          dto.status !== undefined &&
+          dto.status !== VehicleStatus.UNDER_REPAIR
+        ) {
+          await this.assertNoOpenVrmsRepair(
+            tx,
+            id,
+            'change the vehicle status',
+          );
+        }
         if (dto.isActive === false && previous.isActive) {
           await this.assertNoOpenVrmsRepair(tx, id);
         }
@@ -898,6 +909,12 @@ export class VehiclesService {
           },
           include: { garage: { select: { id: true, name: true } } },
         });
+        if (previous.plateNumber !== updated.plateNumber) {
+          await tx.maintenanceSchedule.updateMany({
+            where: { vehicleId: previous.plateNumber },
+            data: { vehicleId: updated.plateNumber },
+          });
+        }
         await this.markVehicleRegisterRequestsReady(
           tx,
           updated.id,
@@ -1408,6 +1425,7 @@ export class VehiclesService {
   private async assertNoOpenVrmsRepair(
     tx: Prisma.TransactionClient,
     vehicleId: string,
+    action = 'deactivate this truck',
   ): Promise<void> {
     const openRepair = await tx.vrmsRepairIntegrationState.findFirst({
       where: {
@@ -1418,7 +1436,7 @@ export class VehiclesService {
     });
     if (openRepair) {
       throw new ConflictException(
-        `Cannot deactivate this truck while VRMS repair ticket ${openRepair.repairTicketNumber ?? openRepair.repairTicketId} is open.`,
+        `Cannot ${action} while VRMS repair ticket ${openRepair.repairTicketNumber ?? openRepair.repairTicketId} is open.`,
       );
     }
   }
