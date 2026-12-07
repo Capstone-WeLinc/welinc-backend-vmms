@@ -614,24 +614,30 @@ export class MaintenanceSchedulesService {
     return validateScheduleMileage(mileageData, previous, vehicle?.odometer);
   }
 
-  private async lockActiveVehicleForSchedule(
+  private async lockVehicleForSchedule(
     tx: Prisma.TransactionClient,
     requestedPlate: string,
-  ): Promise<{ id: string; plateNumber: string }> {
+    requireActive: boolean,
+  ): Promise<{
+    id: string;
+    plateNumber: string;
+    garageId: string | null;
+  } | null> {
     const where = {
       plateNumber: {
         equals: requestedPlate.trim(),
         mode: 'insensitive' as const,
       },
       deletedAt: null,
-      isActive: true,
+      ...(requireActive ? { isActive: true } : {}),
     };
     const vehicle = await tx.vehicle.findFirst({
       where,
-      select: { id: true, plateNumber: true },
+      select: { id: true, plateNumber: true, garageId: true },
     });
-    if (!vehicle)
+    if (!vehicle && requireActive)
       throw new BadRequestException('Select an active registered truck.');
+    if (!vehicle) return null;
 
     await tx.$executeRaw`
       SELECT pg_advisory_xact_lock(hashtextextended(${`vehicle:${vehicle.id}`}, 0))
@@ -639,15 +645,25 @@ export class MaintenanceSchedulesService {
 
     const currentVehicle = await tx.vehicle.findFirst({
       where: { ...where, id: vehicle.id },
-      select: { id: true, plateNumber: true },
+      select: { id: true, plateNumber: true, garageId: true },
     });
-    if (!currentVehicle) {
+    if (!currentVehicle && requireActive) {
       throw new ConflictException(
         'The selected truck changed while the schedule was being saved. Refresh and retry.',
       );
     }
 
     return currentVehicle;
+  }
+
+  private async lockActiveVehicleForSchedule(
+    tx: Prisma.TransactionClient,
+    requestedPlate: string,
+  ): Promise<{ id: string; plateNumber: string; garageId: string | null }> {
+    const vehicle = await this.lockVehicleForSchedule(tx, requestedPlate, true);
+    if (!vehicle)
+      throw new BadRequestException('Select an active registered truck.');
+    return vehicle;
   }
 
   private async resolveChecklistTemplate(
@@ -1114,6 +1130,7 @@ export class MaintenanceSchedulesService {
           data: {
             id: scheduleId,
             vehicleId: selectedVehicle.plateNumber,
+            garageId: selectedVehicle.garageId,
             startDate,
             targetDueDate,
             status: data.status ?? MaintenanceStatus.PENDING,
@@ -1124,7 +1141,6 @@ export class MaintenanceSchedulesService {
             accountType: data.accountType ?? data.account_type,
             outsourcedProvider,
             ...checklist,
-            garageId: data.garageId,
             ...mileage,
             triggerType: data.triggerType,
             intervalType: data.intervalType,
@@ -1226,22 +1242,44 @@ export class MaintenanceSchedulesService {
         const previous = await tx.maintenanceSchedule.findUniqueOrThrow({
           where: { id },
         });
+        this.assertScheduleOpen(previous);
         const vehicleChanged =
           data.vehicleId.trim().toUpperCase() !==
           previous.vehicleId.trim().toUpperCase();
-        const selectedVehicle = vehicleChanged
-          ? await this.lockActiveVehicleForSchedule(tx, data.vehicleId)
-          : null;
+        const previousProgress = this.asProgressRecord(
+          previous.workOrderProgress,
+        );
+        const workHasStarted =
+          previous.status === MaintenanceStatus.IN_PROGRESS ||
+          previous.status === MaintenanceStatus.DONE ||
+          (previous.status === MaintenanceStatus.OVERDUE &&
+            previousProgress.overdueFromStatus ===
+              MaintenanceStatus.IN_PROGRESS);
+        const statusToPersist =
+          data.status ??
+          (previous.status === MaintenanceStatus.OVERDUE &&
+          previousProgress.overdueFromStatus === MaintenanceStatus.IN_PROGRESS
+            ? previous.status
+            : MaintenanceStatus.PENDING);
+        if (vehicleChanged && workHasStarted) {
+          throw new BadRequestException(
+            'The assigned truck cannot be changed after work has started.',
+          );
+        }
+        const selectedVehicle = await this.lockVehicleForSchedule(
+          tx,
+          data.vehicleId,
+          vehicleChanged,
+        );
         const scheduleData = {
           ...data,
           vehicleId: selectedVehicle?.plateNumber ?? previous.vehicleId,
         };
+        const scheduleGarageId = selectedVehicle
+          ? selectedVehicle.garageId
+          : previous.garageId;
 
-        this.assertScheduleOpen(previous);
-        if (
-          ['IN_PROGRESS', 'DONE'].includes(previous.status) &&
-          data.status !== previous.status
-        ) {
+        if (workHasStarted && statusToPersist !== previous.status) {
           throw new BadRequestException(
             'Started work cannot return to pending scheduling. Use the assigned work order workflow.',
           );
@@ -1310,7 +1348,7 @@ export class MaintenanceSchedulesService {
             vehicleId: scheduleData.vehicleId,
             startDate,
             targetDueDate,
-            status: data.status ?? MaintenanceStatus.PENDING,
+            status: statusToPersist,
             priority: data.priority ?? previous.priority,
             ...(await this.resolveAssignedMechanic(scheduleData)),
             chiefMechanicId: chiefMechanicId ?? previous.chiefMechanicId,
@@ -1322,7 +1360,7 @@ export class MaintenanceSchedulesService {
               undefined,
             outsourcedProvider,
             ...checklist,
-            garageId: data.garageId,
+            garageId: scheduleGarageId,
             ...mileage,
             triggerType: data.triggerType,
             intervalType: data.intervalType,
@@ -1379,7 +1417,7 @@ export class MaintenanceSchedulesService {
 
     // Sync vehicle status based on the new schedule status
     if (data.vehicleId && data.status) {
-      await this.syncVehicleStatus(data.vehicleId, data.status);
+      await this.syncVehicleStatus(schedule.vehicleId, data.status);
     }
 
     const costs = this.normalizeCostPayload({
