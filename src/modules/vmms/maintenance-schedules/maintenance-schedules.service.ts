@@ -21,6 +21,7 @@ import {
   MaintenanceTriggerType,
   Prisma,
   VehicleStatus,
+  VrmsRepairIntegrationStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
 import { BmsAvailabilityService } from '../integrations/bms/bms-availability.service';
@@ -622,6 +623,7 @@ export class MaintenanceSchedulesService {
     id: string;
     plateNumber: string;
     garageId: string | null;
+    status: VehicleStatus;
   } | null> {
     const where = {
       plateNumber: {
@@ -633,7 +635,7 @@ export class MaintenanceSchedulesService {
     };
     const vehicle = await tx.vehicle.findFirst({
       where,
-      select: { id: true, plateNumber: true, garageId: true },
+      select: { id: true, plateNumber: true, garageId: true, status: true },
     });
     if (!vehicle && requireActive)
       throw new BadRequestException('Select an active registered truck.');
@@ -645,7 +647,7 @@ export class MaintenanceSchedulesService {
 
     const currentVehicle = await tx.vehicle.findFirst({
       where: { ...where, id: vehicle.id },
-      select: { id: true, plateNumber: true, garageId: true },
+      select: { id: true, plateNumber: true, garageId: true, status: true },
     });
     if (!currentVehicle && requireActive) {
       throw new ConflictException(
@@ -659,7 +661,12 @@ export class MaintenanceSchedulesService {
   private async lockActiveVehicleForSchedule(
     tx: Prisma.TransactionClient,
     requestedPlate: string,
-  ): Promise<{ id: string; plateNumber: string; garageId: string | null }> {
+  ): Promise<{
+    id: string;
+    plateNumber: string;
+    garageId: string | null;
+    status: VehicleStatus;
+  }> {
     const vehicle = await this.lockVehicleForSchedule(tx, requestedPlate, true);
     if (!vehicle)
       throw new BadRequestException('Select an active registered truck.');
@@ -2964,6 +2971,58 @@ export class MaintenanceSchedulesService {
 
     const { schedule, nextSchedule } = await this.prisma
       .$transaction(async (tx) => {
+        if (action === 'START') {
+          if (!accessible.vehicleId?.trim()) {
+            throw new BadRequestException(
+              'Assign a truck before starting this work order.',
+            );
+          }
+          const vehicle = await this.lockActiveVehicleForSchedule(
+            tx,
+            accessible.vehicleId,
+          );
+          const openRepair = await tx.vrmsRepairIntegrationState.findFirst({
+            where: {
+              vehicleId: vehicle.id,
+              status: VrmsRepairIntegrationStatus.OPEN,
+            },
+            select: { repairTicketNumber: true, repairTicketId: true },
+          });
+          if (openRepair || vehicle.status === VehicleStatus.UNDER_REPAIR) {
+            const repairLabel = openRepair
+              ? `VRMS repair ${openRepair.repairTicketNumber ?? openRepair.repairTicketId}`
+              : `${vehicle.plateNumber} is marked Under Repair`;
+            throw new ConflictException(
+              `Cannot start this work order while ${repairLabel}. This work order will remain queued until the repair is closed.`,
+            );
+          }
+          const activeWorkOrder = await tx.maintenanceSchedule.findFirst({
+            where: {
+              vehicleId: vehicle.plateNumber,
+              deletedAt: null,
+              id: { not: id },
+              OR: [
+                { status: MaintenanceStatus.IN_PROGRESS },
+                { status: MaintenanceStatus.DONE },
+                {
+                  status: MaintenanceStatus.OVERDUE,
+                  workOrderProgress: {
+                    path: ['overdueFromStatus'],
+                    equals: MaintenanceStatus.IN_PROGRESS,
+                  },
+                },
+              ],
+            },
+            select: { title: true, workOrderNumber: true },
+          });
+          if (activeWorkOrder) {
+            const activeOrderName =
+              activeWorkOrder.workOrderNumber || activeWorkOrder.title;
+            throw new ConflictException(
+              `Cannot start this work order while ${activeOrderName} is active for ${vehicle.plateNumber}. This work order will remain queued until the current work is completed and reviewed.`,
+            );
+          }
+        }
         const recurrenceVehicle =
           action === 'APPROVE' &&
           (accessible.triggerType === MaintenanceTriggerType.ODOMETER ||
@@ -3315,54 +3374,73 @@ export class MaintenanceSchedulesService {
       return;
     }
 
-    let newStatus: VehicleStatus | null = null;
+    const changed = await this.prisma.$transaction(async (tx) => {
+      // Serialize status reconciliation for this vehicle. A completed work
+      // order must not make a vehicle available while another order is active.
+      const lockedVehicles = await tx.$queryRaw<
+        Array<{ id: string; status: VehicleStatus }>
+      >`
+        SELECT id, status
+        FROM vehicles
+        WHERE id = ${vehicle.id} AND deleted_at IS NULL
+        FOR UPDATE
+      `;
+      const lockedVehicle = lockedVehicles[0];
+      if (!lockedVehicle) return null;
 
-    if (
-      scheduleStatus === MaintenanceStatus.IN_PROGRESS ||
-      scheduleStatus === MaintenanceStatus.DONE
-    ) {
-      newStatus = VehicleStatus.UNDER_MAINTENANCE;
-    } else if (
-      scheduleStatus === MaintenanceStatus.COMPLETED ||
-      scheduleStatus === MaintenanceStatus.CANCELLED
-    ) {
-      newStatus = VehicleStatus.AVAILABLE;
-    }
-
-    if (newStatus && vehicle.status !== newStatus) {
-      const changed = await this.prisma.$transaction(async (tx) => {
-        // Enforce repair precedence in the write, even if VRMS changes status
-        // after the initial read. Do not update a concurrently archived vehicle.
-        const result = await tx.vehicle.updateMany({
-          where: {
-            id: vehicle.id,
-            deletedAt: null,
-            status: { not: VehicleStatus.UNDER_REPAIR },
-            NOT: { status: newStatus },
-          },
-          data: {
-            status: newStatus,
-            availabilityVersion: { increment: 1 },
-          },
-        });
-        if (result.count !== 1) return false;
-        const updatedVehicle = await tx.vehicle.findUniqueOrThrow({
-          where: { id: vehicle.id },
-          select: {
-            id: true,
-            plateNumber: true,
-            status: true,
-            availabilityVersion: true,
-          },
-        });
-        await this.availability?.recordStatusChange(tx, updatedVehicle);
-        return true;
+      const activeWorkOrder = await tx.maintenanceSchedule.findFirst({
+        where: {
+          vehicleId: plateNumber,
+          deletedAt: null,
+          OR: [
+            { status: MaintenanceStatus.IN_PROGRESS },
+            { status: MaintenanceStatus.DONE },
+            {
+              status: MaintenanceStatus.OVERDUE,
+              workOrderProgress: {
+                path: ['overdueFromStatus'],
+                equals: MaintenanceStatus.IN_PROGRESS,
+              },
+            },
+          ],
+        },
+        select: { id: true },
       });
-      if (!changed) return;
-      this.logger.log(
-        `Vehicle ${plateNumber} status synced: ${vehicle.status} → ${newStatus} (schedule ${scheduleStatus})`,
-      );
-    }
+      const newStatus = activeWorkOrder
+        ? VehicleStatus.UNDER_MAINTENANCE
+        : VehicleStatus.AVAILABLE;
+      if (lockedVehicle.status === newStatus) return null;
+
+      // Keep VRMS repair precedence and avoid writing archived vehicles.
+      const result = await tx.vehicle.updateMany({
+        where: {
+          id: vehicle.id,
+          deletedAt: null,
+          status: { not: VehicleStatus.UNDER_REPAIR },
+          NOT: { status: newStatus },
+        },
+        data: {
+          status: newStatus,
+          availabilityVersion: { increment: 1 },
+        },
+      });
+      if (result.count !== 1) return null;
+      const updatedVehicle = await tx.vehicle.findUniqueOrThrow({
+        where: { id: vehicle.id },
+        select: {
+          id: true,
+          plateNumber: true,
+          status: true,
+          availabilityVersion: true,
+        },
+      });
+      await this.availability?.recordStatusChange(tx, updatedVehicle);
+      return { previousStatus: lockedVehicle.status, newStatus };
+    });
+    if (!changed) return;
+    this.logger.log(
+      `Vehicle ${plateNumber} status synced: ${changed.previousStatus} → ${changed.newStatus} (schedule ${scheduleStatus})`,
+    );
   }
 
   async returnToChiefForFinalVerificationFromVrmsEvent(

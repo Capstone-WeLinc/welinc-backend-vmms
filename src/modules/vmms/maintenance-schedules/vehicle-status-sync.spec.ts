@@ -14,7 +14,10 @@ describe('maintenance vehicle status synchronization', () => {
       update: jest.Mock;
     };
     maintenanceSchedule: { findFirst: jest.Mock; update: jest.Mock };
+    vrmsRepairIntegrationState: { findFirst: jest.Mock };
     notification: { createMany: jest.Mock };
+    $executeRaw: jest.Mock;
+    $queryRaw: jest.Mock;
     $transaction: jest.Mock;
   };
   const transitions: [MaintenanceStatus, VehicleStatus, VehicleStatus][] = [
@@ -39,8 +42,15 @@ describe('maintenance vehicle status synchronization', () => {
       VehicleStatus.AVAILABLE,
     ],
   ];
-  const sync = (status: MaintenanceStatus) =>
-    (
+  const sync = (
+    status: MaintenanceStatus,
+    anotherActiveWorkOrder = status === MaintenanceStatus.IN_PROGRESS ||
+      status === MaintenanceStatus.DONE,
+  ) => {
+    prisma.maintenanceSchedule.findFirst.mockResolvedValue(
+      anotherActiveWorkOrder ? { id: 'active-work-order' } : null,
+    );
+    return (
       service as unknown as {
         syncVehicleStatus(
           plate: string,
@@ -48,6 +58,7 @@ describe('maintenance vehicle status synchronization', () => {
         ): Promise<void>;
       }
     ).syncVehicleStatus('ABC123', status);
+  };
 
   beforeEach(() => {
     vehicle = {
@@ -79,9 +90,16 @@ describe('maintenance vehicle status synchronization', () => {
         }),
       },
       maintenanceSchedule: { findFirst: jest.fn(), update: jest.fn() },
+      vrmsRepairIntegrationState: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       notification: {
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn(async () => [
+        { id: 'vehicle-1', status: vehicle.status },
+      ]),
       $transaction: jest.fn(async (action) => action(prisma)),
     };
     service = new MaintenanceSchedulesService(
@@ -138,6 +156,22 @@ describe('maintenance vehicle status synchronization', () => {
     },
   );
 
+  it('keeps a vehicle under maintenance when another work order remains active', async () => {
+    vehicle.status = VehicleStatus.UNDER_MAINTENANCE;
+
+    await sync(MaintenanceStatus.COMPLETED, true);
+
+    expect(vehicle.status).toBe(VehicleStatus.UNDER_MAINTENANCE);
+    expect(prisma.vehicle.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps overdue work that started in progress as under maintenance', async () => {
+    await sync(MaintenanceStatus.OVERDUE, true);
+
+    expect(vehicle.status).toBe(VehicleStatus.UNDER_MAINTENANCE);
+    expect(prisma.vehicle.updateMany).toHaveBeenCalledTimes(1);
+  });
+
   it('does not write to a vehicle archived between read and write', async () => {
     vehicle.status = VehicleStatus.UNDER_MAINTENANCE;
     beforeWrite = () => {
@@ -168,59 +202,125 @@ describe('maintenance vehicle status synchronization', () => {
     expect(prisma.vehicle.updateMany).not.toHaveBeenCalled();
   });
 
-  it.each(['START', 'APPROVE'] as const)(
-    'persists the %s workflow action without overriding repair status',
-    async (action) => {
-      vehicle.status = VehicleStatus.UNDER_REPAIR;
-      const schedule = {
-        id: 'schedule-1',
-        vehicleId: 'ABC123',
-        assignedMechanicId: 'mechanic-1',
-        chiefMechanicId: 'chief-1',
-        updatedAt: new Date(),
-        odometerReading: null,
-        startDate: new Date('2020-01-01T00:00:00.000Z'),
-        status:
-          action === 'START'
-            ? MaintenanceStatus.PENDING
-            : MaintenanceStatus.DONE,
-        workOrderProgress:
-          action === 'START'
-            ? {}
-            : {
-                mechanicSubmitted: true,
-                laborCost: 0,
-                executionItems: [{ id: 'item-1', status: 'checked' }],
-              },
-      };
-      prisma.maintenanceSchedule.findFirst.mockResolvedValue(schedule);
-      prisma.maintenanceSchedule.update.mockImplementation(
-        async ({ data }) => ({ ...schedule, ...data }),
-      );
-      const result = await service.updateProgress(
-        'schedule-1',
+  it('persists an approval without overriding repair status', async () => {
+    vehicle.status = VehicleStatus.UNDER_REPAIR;
+    const schedule = {
+      id: 'schedule-1',
+      vehicleId: 'ABC123',
+      assignedMechanicId: 'mechanic-1',
+      chiefMechanicId: 'chief-1',
+      updatedAt: new Date(),
+      odometerReading: null,
+      startDate: new Date('2020-01-01T00:00:00.000Z'),
+      status: MaintenanceStatus.DONE,
+      workOrderProgress: {
+        mechanicSubmitted: true,
+        laborCost: 0,
+        executionItems: [{ id: 'item-1', status: 'checked' }],
+      },
+    };
+    prisma.maintenanceSchedule.findFirst.mockResolvedValueOnce(schedule);
+    prisma.maintenanceSchedule.update.mockImplementation(async ({ data }) => ({
+      ...schedule,
+      ...data,
+    }));
+    const result = await service.updateProgress(
+      'schedule-1',
+      {
+        action: 'APPROVE',
+        inspectionItems: [{ id: 'item-1', status: 'pass' }],
+      },
+      {
+        sub: 'chief-1',
+        system: 'VMMS',
+        roles: [{ role: 'CHIEF_MECHANIC', system: 'VMMS' }],
+      },
+    );
+    expect(result.status).toBe(MaintenanceStatus.COMPLETED);
+    expect(vehicle.status).toBe(VehicleStatus.UNDER_REPAIR);
+    expect(prisma.vehicle.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps a maintenance order queued while a VRMS repair is open', async () => {
+    const schedule = {
+      id: 'schedule-queued',
+      vehicleId: 'ABC123',
+      assignedMechanicId: 'mechanic-1',
+      chiefMechanicId: 'chief-1',
+      updatedAt: new Date(),
+      startDate: new Date('2020-01-01T00:00:00.000Z'),
+      status: MaintenanceStatus.PENDING,
+      workOrderProgress: {},
+      deletedAt: null,
+      checklistTemplateId: null,
+    };
+    prisma.vehicle.findFirst.mockResolvedValue({
+      id: vehicle.id,
+      plateNumber: 'ABC123',
+      garageId: 'garage-1',
+      status: VehicleStatus.UNDER_REPAIR,
+    });
+    prisma.maintenanceSchedule.findFirst.mockResolvedValueOnce(schedule);
+    prisma.vrmsRepairIntegrationState.findFirst.mockResolvedValue({
+      repairTicketId: 'repair-1',
+      repairTicketNumber: 'VR-2046-0012',
+    });
+
+    await expect(
+      service.updateProgress(
+        schedule.id,
+        { action: 'START' },
         {
-          action,
-          inspectionItems: [{ id: 'item-1', status: 'pass' }],
-        },
-        {
-          sub: action === 'START' ? 'mechanic-1' : 'chief-1',
+          sub: 'mechanic-1',
           system: 'VMMS',
-          roles: [
-            {
-              role: action === 'START' ? 'MECHANIC' : 'CHIEF_MECHANIC',
-              system: 'VMMS',
-            },
-          ],
+          roles: [{ role: 'MECHANIC', system: 'VMMS' }],
         },
-      );
-      expect(result.status).toBe(
-        action === 'START'
-          ? MaintenanceStatus.IN_PROGRESS
-          : MaintenanceStatus.COMPLETED,
-      );
-      expect(vehicle.status).toBe(VehicleStatus.UNDER_REPAIR);
-      expect(prisma.vehicle.update).not.toHaveBeenCalled();
-    },
-  );
+      ),
+    ).rejects.toThrow(
+      'Cannot start this work order while VRMS repair VR-2046-0012. This work order will remain queued until the repair is closed.',
+    );
+    expect(prisma.maintenanceSchedule.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps a second work order queued while another order is active for the truck', async () => {
+    const schedule = {
+      id: 'schedule-2',
+      vehicleId: 'ABC123',
+      assignedMechanicId: 'mechanic-1',
+      chiefMechanicId: 'chief-1',
+      updatedAt: new Date(),
+      startDate: new Date('2020-01-01T00:00:00.000Z'),
+      status: MaintenanceStatus.PENDING,
+      workOrderProgress: {},
+      deletedAt: null,
+      checklistTemplateId: null,
+    };
+    prisma.vehicle.findFirst.mockResolvedValue({
+      id: vehicle.id,
+      plateNumber: 'ABC123',
+      garageId: 'garage-1',
+      status: VehicleStatus.AVAILABLE,
+    });
+    prisma.maintenanceSchedule.findFirst
+      .mockResolvedValueOnce(schedule)
+      .mockResolvedValueOnce({
+        title: 'Oil Change',
+        workOrderNumber: 'WO-20261201-000001',
+      });
+
+    await expect(
+      service.updateProgress(
+        schedule.id,
+        { action: 'START' },
+        {
+          sub: 'mechanic-1',
+          system: 'VMMS',
+          roles: [{ role: 'MECHANIC', system: 'VMMS' }],
+        },
+      ),
+    ).rejects.toThrow(
+      'Cannot start this work order while WO-20261201-000001 is active for ABC123. This work order will remain queued until the current work is completed and reviewed.',
+    );
+    expect(prisma.maintenanceSchedule.update).not.toHaveBeenCalled();
+  });
 });

@@ -328,6 +328,7 @@ describe('assignments cannot be changed through work-order progress', () => {
     maintenanceSchedule: { findFirst: jest.fn(), update: jest.fn() },
     vehicle: { findFirst: jest.fn() },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
   };
   let service: MaintenanceSchedulesService;
   beforeEach(() => {
@@ -342,6 +343,9 @@ describe('assignments cannot be changed through work-order progress', () => {
       status: 'UNDER_MAINTENANCE',
     });
     prisma.$transaction.mockImplementation(async (fn) => fn(prisma));
+    prisma.$queryRaw.mockResolvedValue([
+      { id: 'vehicle-1', status: 'UNDER_MAINTENANCE' },
+    ]);
     service = new MaintenanceSchedulesService(
       prisma as unknown as PrismaService,
     );

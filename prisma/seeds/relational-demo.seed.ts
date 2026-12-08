@@ -152,7 +152,7 @@ export async function seedRelationalDemoData(
 
   const scheduleIdentities = [
     'ndg-oil-change-history',
-    'cak-brake-inspection-in-progress',
+    'cak-outsourced-fuel-injection-service',
     'wob-brake-inspection-odometer-overdue',
     'pxw-general-inspection-cancelled',
     'nre-brake-inspection-upcoming',
@@ -356,13 +356,13 @@ export async function seedRelationalDemoData(
         actorId: operations.authUserId,
         actorName: operations.name,
         actorEmail: operations.email.toLowerCase(),
-        reason: 'Synthetic cancellation fixture for workflow testing.',
+        reason: 'The inspection was cancelled after the vehicle was reassigned for an urgent repair.',
         previousStatus: MaintenanceStatus.PENDING,
         reviewStatus: MaintenanceCancellationReviewStatus.APPROVED,
         reviewedById: admin.authUserId,
         reviewedByName: admin.name,
         reviewedByEmail: admin.email.toLowerCase(),
-        reviewReason: 'Synthetic demo approval.',
+        reviewReason: 'Approved after confirming the reassignment with the fleet supervisor.',
         reviewedAt: daysAgo(29),
         createdAt: daysAgo(30),
       },
@@ -370,7 +370,7 @@ export async function seedRelationalDemoData(
     skipDuplicates: true,
   });
 
-  const activeSchedule = requiredSchedule('cak-brake-inspection-in-progress');
+  const activeSchedule = requiredSchedule('cak-outsourced-fuel-injection-service');
   const extensionId = seedId('schedule-extension:cak-brake-inspection');
   const extensionRequestedDate = new Date(
     (activeSchedule.targetDueDate ?? dateOnlyDaysAgo(-7)).getTime() +
@@ -382,7 +382,7 @@ export async function seedRelationalDemoData(
     actorName: operations.name,
     actorEmail: operations.email.toLowerCase(),
     requestedDueDate: extensionRequestedDate,
-    reason: 'Synthetic extension request for workflow testing.',
+    reason: 'Replacement parts are delayed; the provider requested additional time to complete the repair.',
     reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
     reviewedById: null,
     reviewedByName: null,
@@ -448,12 +448,12 @@ export async function seedRelationalDemoData(
     actorId: operations.authUserId,
     actorName: operations.name,
     actorEmail: operations.email.toLowerCase(),
-    reason: 'Synthetic approved log correction fixture.',
+    reason: 'The odometer entry needs correction to match the signed service record.',
     reviewStatus: MaintenanceCancellationReviewStatus.APPROVED,
     reviewedById: admin.authUserId,
     reviewedByName: admin.name,
     reviewedByEmail: admin.email.toLowerCase(),
-    reviewReason: 'Synthetic demo approval.',
+    reviewReason: 'Approved after verifying the signed service record.',
     reviewedAt: daysAgo(39),
     activatedAt: daysAgo(39),
     createdAt: daysAgo(40),
@@ -478,8 +478,8 @@ export async function seedRelationalDemoData(
         actorEmail: operations.email.toLowerCase(),
         unlockReason: unlock.reason,
         fieldName: 'maintenanceRemarks',
-        previousValue: 'Synthetic original service remarks.',
-        newValue: 'Synthetic corrected service remarks.',
+        previousValue: 'Oil and filter changed; service completed.',
+        newValue: 'Oil and filter changed; service completed at 82,460 km.',
         changedAt: daysAgo(38),
       },
     ],
@@ -525,11 +525,6 @@ export async function seedRelationalDemoData(
   }
 
   const fuelVehicles = fuelDemoPlates.map((plate) => vehiclesByPlate.get(plate)!);
-  const fuelVehicleGarage = demoFleet.find(
-    (candidate) => candidate.plateNumber === fuelVehicle.plateNumber,
-  )?.garageName;
-  const fuelVehicleStation =
-    stationByGarage.get(fuelVehicleGarage ?? 'Marikina') ?? fuelStations[0];
   const fuelFillUps = fuelVehicles.flatMap((vehicle, vehicleIndex) => {
     const fleetFixture = demoFleet.find(
       (candidate) => candidate.plateNumber === vehicle.plateNumber,
@@ -617,7 +612,6 @@ export async function seedRelationalDemoData(
     actorId: operations.authUserId,
     actorEmail: operations.email.toLowerCase(),
     action: 'CREATED',
-    details: { syntheticSeed: true } satisfies Prisma.InputJsonValue,
     createdAt: fillUp.createdAt,
   }));
   await prisma.fuelAuditLog.createMany({
@@ -718,7 +712,7 @@ export async function seedRelationalDemoData(
             actorId: operations.authUserId,
             actorEmail: operations.email.toLowerCase(),
             action: 'ANOMALY_DETECTED',
-            details: { anomalyId, efficiency, rollingAverage, thresholdPercent: Number(fuelAnomalySetting.thresholdPercent), baselineSamples: previousEfficiencies.length, syntheticSeed: true } satisfies Prisma.InputJsonValue,
+            details: { anomalyId, efficiency, rollingAverage, thresholdPercent: Number(fuelAnomalySetting.thresholdPercent), baselineSamples: previousEfficiencies.length } satisfies Prisma.InputJsonValue,
             createdAt: persistedFillUp.createdAt,
           },
           ...(acknowledged
@@ -728,7 +722,7 @@ export async function seedRelationalDemoData(
                 actorId: admin.authUserId,
                 actorEmail: admin.email.toLowerCase(),
                 action: 'ANOMALY_ACKNOWLEDGED',
-                details: { anomalyId, syntheticSeed: true } satisfies Prisma.InputJsonValue,
+                details: { anomalyId } satisfies Prisma.InputJsonValue,
                 createdAt: anomalyData.acknowledgedAt ?? persistedFillUp.createdAt,
               }]
             : []),
@@ -739,7 +733,7 @@ export async function seedRelationalDemoData(
                 actorId: operations.authUserId,
                 actorEmail: operations.email.toLowerCase(),
                 action: 'ANOMALY_RESOLVED',
-                details: { anomalyId, note: anomalyData.note, syntheticSeed: true } satisfies Prisma.InputJsonValue,
+                details: { anomalyId, note: anomalyData.note } satisfies Prisma.InputJsonValue,
                 createdAt: anomalyData.resolvedAt ?? persistedFillUp.createdAt,
               }]
             : []),
@@ -762,42 +756,6 @@ export async function seedRelationalDemoData(
   const hasSyntheticFuelAnomaly = anomalyRows.some(
     (anomaly) => anomaly.id === seedId('fuel-anomaly:tgd-demo'),
   );
-
-  const draftRows: Prisma.InputJsonValue[] = [
-    {
-      key: 'demo-row-1',
-      sheetName: 'Fuel Log',
-      worksheetRow: 2,
-      plateNumber: fuelVehicle.plateNumber,
-      date: daysAgo(1).toISOString().slice(0, 10),
-      odometer: fuelVehicle.odometer,
-      poNumber: 'DEMO-IMPORT-PO',
-      siNumber: 'DEMO-IMPORT-SI',
-      product: 'Diesel',
-      liters: 100,
-      pricePerLiter: 60.5,
-      vehicleId: fuelVehicle.id,
-      stationId: fuelVehicleStation.id,
-      filledBy: 'Synthetic fleet operator',
-      isFullTank: true,
-      errors: [],
-      status: 'READY',
-    },
-  ];
-  await prisma.fuelImportDraft.upsert({
-    where: { id: seedId('fuel-import-draft:demo') },
-    update: {
-      ownerAuthUserId: operations.authUserId,
-      sourceName: 'VMMS synthetic fuel import.xlsx',
-      rows: draftRows,
-    },
-    create: {
-      id: seedId('fuel-import-draft:demo'),
-      ownerAuthUserId: operations.authUserId,
-      sourceName: 'VMMS synthetic fuel import.xlsx',
-      rows: draftRows,
-    },
-  });
 
   await prisma.maintenanceCostingExportAudit.createMany({
     data: [
@@ -928,7 +886,7 @@ export async function seedRelationalDemoData(
             id: seedId('notification:fuel-anomaly:demo'),
             userId: operations.authUserId,
             title: 'Fuel efficiency anomaly',
-            message: `${fuelVehicle.plateNumber} has a synthetic fuel-efficiency anomaly fixture.`,
+            message: `${fuelVehicle.plateNumber} fuel efficiency is below its recent average. Review the latest fill-ups.`,
             type: 'warning',
             dedupeKey: 'vmms-demo:fuel-anomaly',
           },
@@ -938,7 +896,7 @@ export async function seedRelationalDemoData(
       id: seedId('notification:maintenance:overdue-demo'),
       userId: admin.authUserId,
       title: 'Maintenance overdue follow-up',
-      message: `Synthetic overdue maintenance fixture: ${requiredSchedule('wob-brake-inspection-odometer-overdue').workOrderNumber}.`,
+      message: `Work order ${requiredSchedule('wob-brake-inspection-odometer-overdue').workOrderNumber} is overdue. Review its status and expected completion date.`,
       type: 'warning',
       dedupeKey: 'vmms-demo:maintenance-overdue',
       maintenanceScheduleId: requiredSchedule(

@@ -380,7 +380,11 @@ describe('submission through MaintenanceSchedulesService', () => {
     prisma.$transaction.mockImplementation(async (callback) =>
       callback(prisma),
     );
-    prisma.$queryRaw.mockResolvedValue([{ logNumber: 'MLG-20261109-0001' }]);
+    prisma.$queryRaw.mockImplementation(async (query) =>
+      query.join('').includes('FROM vehicles')
+        ? [{ id: 'vehicle-1', status: 'UNDER_MAINTENANCE' }]
+        : [{ logNumber: 'MLG-20261109-0001' }],
+    );
     service = new MaintenanceSchedulesService(
       prisma as unknown as PrismaService,
     );
@@ -678,8 +682,11 @@ describe('submission through MaintenanceSchedulesService', () => {
       },
       actor,
     );
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
     expect(prisma.$queryRaw.mock.calls[0][0].join('')).toContain('FOR UPDATE');
+    expect(prisma.$queryRaw.mock.calls[1][0].join('')).toContain(
+      'FROM vehicles',
+    );
     expect(prisma.maintenanceSchedule.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.not.objectContaining({ logNumber: expect.anything() }),

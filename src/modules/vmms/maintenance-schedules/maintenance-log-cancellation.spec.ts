@@ -22,12 +22,16 @@ describe('Admin maintenance-log cancellation', () => {
         }),
       },
       maintenanceSchedule: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: 'schedule-1',
-          vehicleId: 'ABC123',
-          status: MaintenanceStatus.IN_PROGRESS,
-          updatedAt: new Date(0),
-        }),
+        findFirst: jest.fn().mockImplementation(({ where }) =>
+          where.OR
+            ? null
+            : {
+                id: 'schedule-1',
+                vehicleId: 'ABC123',
+                status: MaintenanceStatus.IN_PROGRESS,
+                updatedAt: new Date(0),
+              },
+        ),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       maintenanceScheduleCancellation: {
@@ -50,6 +54,11 @@ describe('Admin maintenance-log cancellation', () => {
           .mockResolvedValue({ id: 'vehicle-1', status: 'AVAILABLE' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([
+          { id: 'vehicle-1', status: 'UNDER_MAINTENANCE' },
+        ]),
       $transaction: jest
         .fn()
         .mockImplementation((callback) => callback(prisma)),
@@ -67,12 +76,16 @@ describe('Admin maintenance-log cancellation', () => {
   ])(
     'allows Admin to cancel %s with a reason and stores the previous stage',
     async (status) => {
-      prisma.maintenanceSchedule.findFirst.mockResolvedValue({
-        id: 'schedule-1',
-        vehicleId: 'ABC123',
-        status,
-        updatedAt: new Date(0),
-      });
+      prisma.maintenanceSchedule.findFirst.mockImplementation(({ where }) =>
+        where.OR
+          ? null
+          : {
+              id: 'schedule-1',
+              vehicleId: 'ABC123',
+              status,
+              updatedAt: new Date(0),
+            },
+      );
       const result = await service.cancelMaintenanceLog(
         'schedule-1',
         '  Duplicate sample log  ',
