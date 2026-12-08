@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { seedGarages } from './seeds/garages.seed';
@@ -11,6 +11,29 @@ import { seedRelationalDemoData } from './seeds/relational-demo.seed';
 const pool = new pg.Pool({ connectionString: process.env['DATABASE_URL'] });
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
+async function clearDatabase(tx: Prisma.TransactionClient) {
+  const tables = await tx.$queryRaw<Array<{ tablename: string }>>`
+    SELECT tablename
+    FROM pg_tables
+    WHERE schemaname = 'public'
+      AND tablename <> '_prisma_migrations'
+    ORDER BY tablename
+  `;
+
+  if (tables.length === 0) return;
+
+  const quoteIdentifier = (identifier: string) =>
+    `"${identifier.replace(/"/g, '""')}"`;
+  const tableList = tables
+    .map(({ tablename }) => `public.${quoteIdentifier(tablename)}`)
+    .join(', ');
+
+  await tx.$executeRawUnsafe(
+    `TRUNCATE TABLE ${tableList} RESTART IDENTITY CASCADE`,
+  );
+  console.log(`Cleared ${tables.length} VMMS tables before reseeding.`);
+}
+
 async function main() {
   if (
     process.env['NODE_ENV'] === 'production' &&
@@ -20,9 +43,10 @@ async function main() {
       'Production seeding is disabled. Set SEED_ALLOW=staging only for an approved staging seed run.',
     );
   }
-  console.log('Refreshing VMMS demo fixtures...');
+  console.log('Completely reseeding the VMMS database...');
   await prisma.$transaction(
     async (tx) => {
+      await clearDatabase(tx);
       await seedGarages(tx);
       await seedUsers(tx); // copies suite people; creates no local accounts
       await seedVehicles(tx);
@@ -31,7 +55,7 @@ async function main() {
     },
     { maxWait: 30_000, timeout: 120_000 },
   );
-  console.log('VMMS demo fixtures seeded successfully.');
+  console.log('VMMS database reseeded successfully.');
 }
 
 main()

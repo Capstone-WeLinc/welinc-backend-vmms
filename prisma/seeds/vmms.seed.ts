@@ -756,10 +756,10 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       dueOffsetKm: 2500,
     },
     {
-      identity: 'cak-brake-inspection-in-progress',
+      identity: 'cak-brake-inspection-queued',
       vehiclePlate: 'CAK 9043',
       title: 'Brake Inspection',
-      status: MaintenanceStatus.IN_PROGRESS,
+      status: MaintenanceStatus.PENDING,
       priority: MaintenancePriority.HIGH,
       createdDaysAgo: 5,
       mechanicIndex: 1,
@@ -838,9 +838,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.TIME,
       intervalType: MaintenanceIntervalType.QUARTERLY,
       timeDueInDays: -7,
-      progressState: 'IN_PROGRESS',
-      progressItemsCompleted: 3,
-      overdueFromStatus: MaintenanceStatus.IN_PROGRESS,
       outsourcedProvider: demoProviderName,
     },
     {
@@ -1293,7 +1290,14 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
               : undefined,
       });
     }
-    if (truck.status === 'UNDER_MAINTENANCE') {
+    const alreadyHasActiveWorkOrder = scheduleFixtures.some(
+      (fixture) =>
+        fixture.vehiclePlate === truck.plateNumber &&
+        (fixture.status === MaintenanceStatus.IN_PROGRESS ||
+          (fixture.status === MaintenanceStatus.OVERDUE &&
+            fixture.overdueFromStatus === MaintenanceStatus.IN_PROGRESS)),
+    );
+    if (truck.status === 'UNDER_MAINTENANCE' && !alreadyHasActiveWorkOrder) {
       scheduleFixtures.push({
         identity: `active-pms:${truck.plateNumber}`,
         vehiclePlate: truck.plateNumber,
