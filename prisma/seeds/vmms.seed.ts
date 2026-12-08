@@ -314,7 +314,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     `  Processed ${seededTemplates.length} checklist templates for VMMS\n`,
   );
 
-  console.log('Ensuring sample maintenance schedules for VMMS...');
+  console.log('Seeding VMMS maintenance schedules...');
 
   const resolveSeedMechanicId = (
     assignedMechanic: string,
@@ -1107,9 +1107,8 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     });
   }
 
-  // Add three dated service visits per truck so the maintenance history has
-  // a believable mix of routine servicing, brake repairs, and tyre work in
-  // addition to the quarterly PMS and current work-order queue.
+  // Add one dated service visit per truck, rotating service types across the
+  // fleet to keep history representative without flooding each vehicle record.
   for (const [index, truck] of demoFleet.entries()) {
     const history = [
       {
@@ -1182,13 +1181,12 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       },
     ];
 
-    for (const fixture of history) {
-      scheduleFixtures.push({
-        ...fixture,
-        vehiclePlate: truck.plateNumber,
-        status: MaintenanceStatus.COMPLETED,
-      });
-    }
+    const fixture = history[index % history.length];
+    scheduleFixtures.push({
+      ...fixture,
+      vehiclePlate: truck.plateNumber,
+      status: MaintenanceStatus.COMPLETED,
+    });
   }
 
   // Keep an upcoming odometer-triggered inspection on each truck so the
@@ -1250,46 +1248,45 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     'General Inspection',
   ];
   for (const [index, truck] of demoFleet.entries()) {
-    for (const [quarter, title] of services.entries()) {
-      // Stagger workshop visits across the quarter for each garage.
-      const createdDaysAgo =
-        Math.floor((windowDays * (4 - quarter)) / 4) - ((index * 7) % 83);
-      scheduleFixtures.push({
-        identity: `annual-pms:${truck.plateNumber}:${quarter + 1}`,
-        vehiclePlate: truck.plateNumber,
-        title,
-        createdDaysAgo,
-        status: MaintenanceStatus.COMPLETED,
-        priority: MaintenancePriority.MEDIUM,
-        mechanicIndex: (index + quarter) % mechanics.length,
-        accountType: AccountType.IN_HOUSE,
-        triggerType: MaintenanceTriggerType.MANUAL,
-        maintenanceClass: 'PREVENTIVE',
-        laborCost: [450, 650, 350, 500][quarter],
-        partsCost:
-          quarter === 0 ? 750 : quarter === 2 ? 360 : undefined,
-        parts:
-          quarter === 0
+    const quarter = index % services.length;
+    const title = services[quarter];
+    // Spread completed preventive visits through the year across the fleet.
+    const createdDaysAgo =
+      Math.floor((windowDays * (4 - quarter)) / 4) - ((index * 7) % 83);
+    scheduleFixtures.push({
+      identity: `annual-pms:${truck.plateNumber}:${quarter + 1}`,
+      vehiclePlate: truck.plateNumber,
+      title,
+      createdDaysAgo,
+      status: MaintenanceStatus.COMPLETED,
+      priority: MaintenancePriority.MEDIUM,
+      mechanicIndex: (index + quarter) % mechanics.length,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.MANUAL,
+      maintenanceClass: 'PREVENTIVE',
+      laborCost: [450, 650, 350, 500][quarter],
+      partsCost: quarter === 0 ? 750 : quarter === 2 ? 360 : undefined,
+      parts:
+        quarter === 0
+          ? [
+              {
+                checklistItem: 'Replace oil filter',
+                partsUsed: 'Diesel oil filter',
+                quantity: 1,
+                materialCost: 750,
+              },
+            ]
+          : quarter === 2
             ? [
                 {
-                  checklistItem: 'Replace oil filter',
-                  partsUsed: 'Diesel oil filter',
-                  quantity: 1,
-                  materialCost: 750,
+                  checklistItem: 'Rotate tires according to pattern',
+                  partsUsed: 'Wheel balancing weights',
+                  quantity: 4,
+                  materialCost: 90,
                 },
               ]
-            : quarter === 2
-              ? [
-                  {
-                    checklistItem: 'Rotate tires according to pattern',
-                    partsUsed: 'Wheel balancing weights',
-                    quantity: 4,
-                    materialCost: 90,
-                  },
-                ]
-              : undefined,
-      });
-    }
+            : undefined,
+    });
     const alreadyHasActiveWorkOrder = scheduleFixtures.some(
       (fixture) =>
         fixture.vehiclePlate === truck.plateNumber &&
@@ -1816,13 +1813,13 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     });
     if (existingSuccessor && existingSuccessor.id !== recurrenceId) {
       console.log(
-        `  Preserved existing maintenance recurrence for ${completedSchedule.vehicleId}: ${completedSchedule.title}; skipped seed recurrence fixture.`,
+        `  Skipped duplicate recurrence for ${completedSchedule.vehicleId}: ${completedSchedule.title}; a successor already exists in this seed.`,
       );
       return existingSuccessor;
     }
     if (hasPendingScheduleConflict(pendingKey, recurrenceId)) {
       console.log(
-        `  Preserved existing pending schedule for ${completedSchedule.vehicleId}: ${completedSchedule.title}; skipped recurrence fixture.`,
+        `  Skipped duplicate recurrence for ${completedSchedule.vehicleId}: ${completedSchedule.title}; a matching pending order already exists in this seed.`,
       );
       return null;
     }
@@ -1901,7 +1898,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       !existingPendingIds.has(scheduleId)
     ) {
       console.log(
-        `  Preserved existing pending schedule for ${schedule.vehicleId}: ${schedule.title}; skipped conflicting fixture.`,
+        `  Skipped duplicate schedule for ${schedule.vehicleId}: ${schedule.title}; a matching pending order already exists in this seed.`,
       );
       continue;
     }
@@ -2024,6 +2021,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
   }
 
   console.log(
-    `  Processed ${createdMaintenanceSchedulesCount} sample maintenance schedules without replacing existing rows.\n`,
+    `  Processed ${createdMaintenanceSchedulesCount} maintenance schedules.\n`,
   );
 }
