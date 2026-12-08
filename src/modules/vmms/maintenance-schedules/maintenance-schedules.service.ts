@@ -21,6 +21,7 @@ import {
   MaintenanceTriggerType,
   Prisma,
   VehicleStatus,
+  VrmsRepairIntegrationStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
 import { BmsAvailabilityService } from '../integrations/bms/bms-availability.service';
@@ -622,6 +623,7 @@ export class MaintenanceSchedulesService {
     id: string;
     plateNumber: string;
     garageId: string | null;
+    status: VehicleStatus;
   } | null> {
     const where = {
       plateNumber: {
@@ -633,7 +635,7 @@ export class MaintenanceSchedulesService {
     };
     const vehicle = await tx.vehicle.findFirst({
       where,
-      select: { id: true, plateNumber: true, garageId: true },
+      select: { id: true, plateNumber: true, garageId: true, status: true },
     });
     if (!vehicle && requireActive)
       throw new BadRequestException('Select an active registered truck.');
@@ -645,7 +647,7 @@ export class MaintenanceSchedulesService {
 
     const currentVehicle = await tx.vehicle.findFirst({
       where: { ...where, id: vehicle.id },
-      select: { id: true, plateNumber: true, garageId: true },
+      select: { id: true, plateNumber: true, garageId: true, status: true },
     });
     if (!currentVehicle && requireActive) {
       throw new ConflictException(
@@ -659,7 +661,12 @@ export class MaintenanceSchedulesService {
   private async lockActiveVehicleForSchedule(
     tx: Prisma.TransactionClient,
     requestedPlate: string,
-  ): Promise<{ id: string; plateNumber: string; garageId: string | null }> {
+  ): Promise<{
+    id: string;
+    plateNumber: string;
+    garageId: string | null;
+    status: VehicleStatus;
+  }> {
     const vehicle = await this.lockVehicleForSchedule(tx, requestedPlate, true);
     if (!vehicle)
       throw new BadRequestException('Select an active registered truck.');
@@ -2974,6 +2981,21 @@ export class MaintenanceSchedulesService {
             tx,
             accessible.vehicleId,
           );
+          const openRepair = await tx.vrmsRepairIntegrationState.findFirst({
+            where: {
+              vehicleId: vehicle.id,
+              status: VrmsRepairIntegrationStatus.OPEN,
+            },
+            select: { repairTicketNumber: true, repairTicketId: true },
+          });
+          if (openRepair || vehicle.status === VehicleStatus.UNDER_REPAIR) {
+            const repairLabel = openRepair
+              ? `VRMS repair ${openRepair.repairTicketNumber ?? openRepair.repairTicketId}`
+              : `${vehicle.plateNumber} is marked Under Repair`;
+            throw new ConflictException(
+              `Cannot start this work order while ${repairLabel}. This work order will remain queued until the repair is closed.`,
+            );
+          }
           const activeWorkOrder = await tx.maintenanceSchedule.findFirst({
             where: {
               vehicleId: vehicle.plateNumber,
