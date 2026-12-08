@@ -154,7 +154,7 @@ export class VmmsConfigService {
       const usageCount = await this.countOutsourcedProviderUsage(current.name);
       if (usageCount > 0) {
         throw new ConflictException(
-          'A provider used by maintenance schedules cannot be renamed. Change its active status instead.',
+          'Provider name cannot be changed while maintenance schedules reference it.',
         );
       }
       const duplicate = await this.prisma.outsourcedProvider.findFirst({
@@ -203,7 +203,7 @@ export class VmmsConfigService {
     const usageCount = await this.countOutsourcedProviderUsage(current.name);
     if (usageCount > 0) {
       throw new ConflictException(
-        'A provider used by maintenance schedules cannot be deleted. Change its active status instead.',
+        'A provider used by maintenance schedules cannot be deleted.',
       );
     }
 
