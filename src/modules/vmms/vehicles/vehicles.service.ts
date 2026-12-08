@@ -368,6 +368,7 @@ export class VehiclesService {
       });
       const { availabilityVersion: _availabilityVersion, ...response } =
         vehicle;
+      void _availabilityVersion;
       return response;
     } catch (error) {
       this.throwPlateConflict(error);
@@ -885,6 +886,33 @@ export class VehiclesService {
           },
         });
         if (!previous) throw new NotFoundException('Vehicle not found.');
+        if (dto.status === VehicleStatus.AVAILABLE) {
+          const activeWorkOrder = await tx.maintenanceSchedule.findFirst({
+            where: {
+              vehicleId: previous.plateNumber,
+              deletedAt: null,
+              OR: [
+                { status: MaintenanceStatus.IN_PROGRESS },
+                { status: MaintenanceStatus.DONE },
+                {
+                  status: MaintenanceStatus.OVERDUE,
+                  workOrderProgress: {
+                    path: ['overdueFromStatus'],
+                    equals: MaintenanceStatus.IN_PROGRESS,
+                  },
+                },
+              ],
+            },
+            select: { title: true, workOrderNumber: true },
+          });
+          if (activeWorkOrder) {
+            const activeOrderName =
+              activeWorkOrder.workOrderNumber || activeWorkOrder.title;
+            throw new ConflictException(
+              `Cannot mark ${previous.plateNumber} Available while ${activeOrderName} is active. Complete and review or cancel the work order first.`,
+            );
+          }
+        }
         if (
           dto.status !== undefined &&
           dto.status !== VehicleStatus.UNDER_REPAIR
@@ -956,6 +984,7 @@ export class VehiclesService {
 
         const { availabilityVersion: _availabilityVersion, ...response } =
           updated;
+        void _availabilityVersion;
         return response;
       });
     } catch (error) {

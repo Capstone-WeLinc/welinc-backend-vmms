@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { seedId } from './seed-id';
 
 export async function seedGarages(prisma: Prisma.TransactionClient) {
   console.log('Ensuring garages...');
@@ -7,17 +8,17 @@ export async function seedGarages(prisma: Prisma.TransactionClient) {
     prisma.garage.upsert({
       where: { name: 'Sta. Rosa' },
       update: {},
-      create: { name: 'Sta. Rosa' },
+      create: { id: seedId('garage:Sta. Rosa'), name: 'Sta. Rosa' },
     }),
     prisma.garage.upsert({
       where: { name: 'Marikina' },
       update: {},
-      create: { name: 'Marikina' },
+      create: { id: seedId('garage:Marikina'), name: 'Marikina' },
     }),
     prisma.garage.upsert({
       where: { name: 'Pulilan' },
       update: {},
-      create: { name: 'Pulilan' },
+      create: { id: seedId('garage:Pulilan'), name: 'Pulilan' },
     }),
   ]);
 

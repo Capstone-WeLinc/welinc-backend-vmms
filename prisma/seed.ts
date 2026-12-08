@@ -31,6 +31,7 @@ async function clearDatabase(tx: Prisma.TransactionClient) {
   await tx.$executeRawUnsafe(
     `TRUNCATE TABLE ${tableList} RESTART IDENTITY CASCADE`,
   );
+  await tx.$executeRaw`ALTER SEQUENCE maintenance_schedule_work_order_number_seq RESTART WITH 1`;
   console.log(`Cleared ${tables.length} VMMS tables before reseeding.`);
 }
 

@@ -15,6 +15,7 @@ import {
 import { seedId } from './seed-id';
 import { demoFleet } from './demo-fleet';
 import { suiteSeedPeople } from './users.seed';
+import { syncSeededVehicleStatuses } from './vehicle-status.seed';
 
 export async function seedVmms(prisma: Prisma.TransactionClient) {
   console.log('Ensuring checklist templates for VMMS...');
@@ -2023,4 +2024,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
   console.log(
     `  Processed ${createdMaintenanceSchedulesCount} maintenance schedules.\n`,
   );
+
+  await syncSeededVehicleStatuses(prisma, seededVehiclePlates);
 }
