@@ -13,6 +13,7 @@ export const notificationCategories = [
   'MAINTENANCE',
   'FUEL',
   'REPORT',
+  'INTEGRATION',
   'GENERAL',
 ] as const;
 export type NotificationCategory = (typeof notificationCategories)[number];

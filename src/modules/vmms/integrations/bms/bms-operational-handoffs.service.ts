@@ -78,7 +78,7 @@ export class BmsOperationalHandoffsService {
           isActive: true,
           deletedAt: null,
         },
-        select: { id: true },
+        select: { id: true, plateNumber: true },
       });
       if (!vehicle) throw new NotFoundException('Active VMMS vehicle not found.');
 
@@ -121,6 +121,48 @@ export class BmsOperationalHandoffsService {
         },
         select: { id: true, status: true },
       });
+      if (type === 'TRIP_ODOMETER' || type === 'PRE_TRIP_DEFECT') {
+        const recipients = await tx.vmmsPerson.findMany({
+          where: {
+            isActive: true,
+            deleted: false,
+            erased: false,
+            roles: { hasSome: ['ADMIN', 'OPERATIONS'] },
+          },
+          select: { authUserId: true, roles: true, temporaryRoles: true },
+        });
+        const eligible = recipients.filter((person) =>
+          person.roles.some(
+            (role) =>
+              ['ADMIN', 'OPERATIONS'].includes(role) &&
+              !person.temporaryRoles.includes(role),
+          ),
+        );
+        if (eligible.length) {
+          const odometerKm = payload.odometerKm;
+          const isOdometer = type === 'TRIP_ODOMETER';
+          await tx.notification.createMany({
+            data: eligible.map((person) => ({
+              userId: person.authUserId,
+              title: isOdometer
+                ? 'BMS trip odometer evidence received'
+                : 'BMS pre-trip defect report received',
+              message: isOdometer
+                ? `${vehicle.plateNumber} has a completed-trip odometer reading${typeof odometerKm === 'number' ? ` of ${odometerKm.toLocaleString()} km` : ''} awaiting Operations review. The vehicle master reading has not changed.`
+                : `${vehicle.plateNumber} has failed pre-trip inspection evidence awaiting Operations review.`,
+              type: 'info',
+              category: 'INTEGRATION',
+              eventCode: isOdometer
+                ? 'BMS_ODOMETER_REVIEW'
+                : 'BMS_DEFECT_REVIEW',
+              actionType: 'BMS_HANDOFF',
+              actionTargetId: row.id,
+              dedupeKey: `bms-handoff:${eventId.toLowerCase()}:${person.authUserId}`,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
       return { accepted: true, duplicate: false, ...row };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }

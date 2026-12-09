@@ -592,6 +592,7 @@ export class FuelService {
                     message: `${vehicle.plateNumber} recorded ${efficiency.toFixed(1)} km/L versus its ${average.toFixed(1)} km/L rolling average.`,
                     type: 'warning',
                     category: 'FUEL',
+                    eventCode: 'FUEL_ANOMALY',
                     actionType: 'FUEL_MANAGEMENT',
                     actionTargetId: anomaly.id,
                     dedupeKey: `fuel-anomaly:${anomaly.id}:${person.authUserId}`,
