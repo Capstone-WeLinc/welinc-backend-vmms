@@ -8,6 +8,12 @@ describe('BmsOperationalHandoffsService', () => {
   const tx = {
     $executeRaw: jest.fn(),
     vehicle: { findFirst: jest.fn() },
+    vmmsPerson: {
+      findMany: jest.fn().mockResolvedValue([
+        { authUserId: 'ops-user', roles: ['OPERATIONS'], temporaryRoles: [] },
+      ]),
+    },
+    notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
     bmsOperationalHandoff: {
       findUnique: jest.fn(),
       findFirst: jest.fn(),

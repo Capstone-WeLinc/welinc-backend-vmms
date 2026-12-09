@@ -325,6 +325,67 @@ export class VrmsRepairEventsService {
                   tx,
                   schedule,
                 );
+                const chief = schedule.chiefMechanicId
+                  ? await tx.vmmsPerson.findFirst({
+                      where: {
+                        authUserId: schedule.chiefMechanicId,
+                        isActive: true,
+                        deleted: false,
+                        erased: false,
+                        roles: { has: 'CHIEF_MECHANIC' },
+                      },
+                      select: { authUserId: true, temporaryRoles: true },
+                    })
+                  : null;
+                if (chief && !chief.temporaryRoles.includes('CHIEF_MECHANIC')) {
+                  await tx.notification.createMany({
+                    data: [{
+                      userId: chief.authUserId,
+                      title: 'VRMS repair completed; final inspection needed',
+                      message: `${repairTicketNumber} is complete. ${schedule.workOrderNumber} needs a fresh VMMS inspection before it can be completed.`,
+                      type: 'info',
+                      category: 'INTEGRATION',
+                      eventCode: 'VRMS_REPAIR_COMPLETED_REVIEW',
+                      actionType: 'MAINTENANCE_SCHEDULE',
+                      actionTargetId: schedule.id,
+                      dedupeKey: `vrms-repair-completed:${eventId}:${chief.authUserId}`,
+                    }],
+                    skipDuplicates: true,
+                  });
+                }
+              }
+            } else if (event.eventType === VrmsRepairEventType.CANCELLED) {
+              for (const schedule of schedules) {
+                if (
+                  schedule.status === MaintenanceStatus.COMPLETED ||
+                  schedule.status === MaintenanceStatus.CANCELLED
+                ) continue;
+                if (!schedule.chiefMechanicId) continue;
+                const chief = await tx.vmmsPerson.findFirst({
+                  where: {
+                    authUserId: schedule.chiefMechanicId,
+                    isActive: true,
+                    deleted: false,
+                    erased: false,
+                    roles: { has: 'CHIEF_MECHANIC' },
+                  },
+                  select: { authUserId: true, temporaryRoles: true },
+                });
+                if (!chief || chief.temporaryRoles.includes('CHIEF_MECHANIC')) continue;
+                await tx.notification.createMany({
+                  data: [{
+                    userId: schedule.chiefMechanicId,
+                    title: 'VRMS repair cancelled; VMMS follow-up needed',
+                    message: `${repairTicketNumber} was cancelled. ${schedule.workOrderNumber} remains open for VMMS follow-up.`,
+                    type: 'warning',
+                    category: 'INTEGRATION',
+                    eventCode: 'VRMS_REPAIR_CANCELLED_FOLLOWUP',
+                    actionType: 'MAINTENANCE_SCHEDULE',
+                    actionTargetId: schedule.id,
+                    dedupeKey: `vrms-repair-cancelled:${eventId}:${schedule.chiefMechanicId}`,
+                  }],
+                  skipDuplicates: true,
+                });
               }
             }
 
@@ -541,6 +602,34 @@ export class VrmsRepairEventsService {
               'The work order changed while applying the referral outcome.',
             );
           }
+          if (schedule.assignedMechanicId) {
+            const mechanic = await tx.vmmsPerson.findUnique({
+              where: { authUserId: schedule.assignedMechanicId },
+              select: { isActive: true, deleted: true, erased: true, roles: true, temporaryRoles: true },
+            });
+            if (
+              mechanic?.isActive &&
+              !mechanic.deleted &&
+              !mechanic.erased &&
+              mechanic.roles.includes('MECHANIC') &&
+              !mechanic.temporaryRoles.includes('MECHANIC')
+            ) {
+              await tx.notification.createMany({
+                data: [{
+                  userId: schedule.assignedMechanicId,
+                  title: 'VRMS repair referral rejected',
+                  message: `${schedule.workOrderNumber} was rejected by VRMS: ${reason}`,
+                  type: 'warning',
+                  category: 'INTEGRATION',
+                  eventCode: 'VRMS_REFERRAL_REJECTED',
+                  actionType: 'MAINTENANCE_SCHEDULE',
+                  actionTargetId: schedule.id,
+                  dedupeKey: `vrms-referral-rejected:${eventId}:${schedule.assignedMechanicId}`,
+                }],
+                skipDuplicates: true,
+              });
+            }
+          }
         }
 
         await tx.vmmsRepairReferral.update({
@@ -724,6 +813,69 @@ export class VrmsRepairEventsService {
           lastErrorCode: null,
         },
       });
+      if (referral.status !== VmmsRepairReferralStatus.ACCEPTED) {
+        if (referral.source === VmmsRepairReferralSource.INSPECTION && referral.maintenanceScheduleId) {
+          const schedule = await tx.maintenanceSchedule.findUnique({
+            where: { id: referral.maintenanceScheduleId },
+            select: { id: true, workOrderNumber: true, chiefMechanicId: true },
+          });
+          const chiefId = schedule?.chiefMechanicId;
+          const chief = chiefId
+            ? await tx.vmmsPerson.findFirst({
+                where: {
+                  authUserId: chiefId,
+                  isActive: true,
+                  deleted: false,
+                  erased: false,
+                  roles: { has: 'CHIEF_MECHANIC' },
+                },
+                select: { authUserId: true, temporaryRoles: true },
+              })
+            : null;
+          if (schedule && chief && !chief.temporaryRoles.includes('CHIEF_MECHANIC')) {
+            await tx.notification.createMany({
+              data: [{
+                userId: chief.authUserId,
+                title: 'VRMS repair referral accepted',
+                message: `${referral.workOrderNumber ?? schedule.workOrderNumber} was linked to repair ticket ${repairTicketNumber}.`,
+                type: 'info',
+                category: 'INTEGRATION',
+                eventCode: 'VRMS_REFERRAL_ACCEPTED',
+                actionType: 'MAINTENANCE_SCHEDULE',
+                actionTargetId: schedule.id,
+                dedupeKey: `vrms-referral-accepted:${referral.id}:${chief.authUserId}`,
+              }],
+              skipDuplicates: true,
+            });
+          }
+        } else if (referral.source === VmmsRepairReferralSource.FUEL_ANOMALY) {
+          const recipients = await tx.vmmsPerson.findMany({
+            where: { isActive: true, deleted: false, erased: false, roles: { hasSome: ['ADMIN', 'OPERATIONS'] } },
+            select: { authUserId: true, roles: true, temporaryRoles: true },
+          });
+          const eligible = recipients.filter((person) =>
+            person.roles.some((role) =>
+              ['ADMIN', 'OPERATIONS'].includes(role) && !person.temporaryRoles.includes(role),
+            ),
+          );
+          if (eligible.length) {
+            await tx.notification.createMany({
+              data: eligible.map((person) => ({
+                userId: person.authUserId,
+                title: 'Fuel anomaly referral accepted by VRMS',
+                message: `Fuel anomaly evidence for repair ticket ${repairTicketNumber} was accepted by VRMS.`,
+                type: 'info',
+                category: 'INTEGRATION',
+                eventCode: 'VRMS_FUEL_REFERRAL_ACCEPTED',
+                actionType: 'FUEL_MANAGEMENT',
+                actionTargetId: referral.fuelTransactionId,
+                dedupeKey: `vrms-fuel-referral-accepted:${referral.id}:${person.authUserId}`,
+              })),
+              skipDuplicates: true,
+            });
+          }
+        }
+      }
     }
   }
 

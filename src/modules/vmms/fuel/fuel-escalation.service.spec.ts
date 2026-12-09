@@ -94,27 +94,25 @@ describe('FuelEscalationService', () => {
     expect(tx.fuelAnomaly.updateMany).toHaveBeenCalledTimes(3);
     expect(notifications.map(({ title }) => title)).toEqual([
       'Fuel anomaly Day 1 follow-up',
+      'Fuel anomaly Day 1 follow-up',
       'Fuel anomaly Day 3 report due',
       'Fuel anomaly Day 3 report due',
-      'Critical fuel anomaly',
-      'Critical fuel anomaly',
       'Critical fuel anomaly',
       'Critical fuel anomaly',
     ]);
     expect(notifications.map(({ userId }) => userId)).toEqual([
-      'chief-user',
       'admin-user',
       'operations-user',
-      'chief-user',
       'admin-user',
       'operations-user',
-      'mechanic-user',
+      'admin-user',
+      'operations-user',
     ]);
     expect(
-      notifications.slice(0, 3).every(({ type }) => type === 'warning'),
+      notifications.slice(0, 4).every(({ type }) => type === 'warning'),
     ).toBe(true);
     expect(
-      notifications.slice(3).every(({ type }) => type === 'critical'),
+      notifications.slice(4).every(({ type }) => type === 'critical'),
     ).toBe(true);
     expect(
       notifications.every(({ dedupeKey }) => dedupeKey.includes(anomaly.id)),
@@ -125,6 +123,6 @@ describe('FuelEscalationService', () => {
 
     await service.evaluate();
     expect(tx.fuelAnomaly.updateMany).toHaveBeenCalledTimes(3);
-    expect(notifications).toHaveLength(7);
+    expect(notifications).toHaveLength(6);
   });
 });

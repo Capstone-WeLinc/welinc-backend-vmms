@@ -54,10 +54,30 @@ export class MailService {
       } catch (error) {
         this.logger.error(`Failed to send email to ${options.to}`, error);
         this.logFallback(options);
+        throw error;
       }
     } else {
       this.logFallback(options);
     }
+  }
+
+  async sendMailRequired(options: {
+    to: string;
+    subject: string;
+    text: string;
+    html?: string;
+  }): Promise<void> {
+    if (!this.transporter) {
+      throw new Error('SMTP is not configured for notification delivery.');
+    }
+    await this.transporter.sendMail({
+      from: process.env.SMTP_FROM || 'WeLinc Logistics <no-reply@welinc.com>',
+      to: options.to,
+      subject: options.subject,
+      text: options.text,
+      html: options.html,
+    });
+    this.logger.log(`Email successfully sent to ${options.to}`);
   }
 
   private logFallback(options: { to: string; subject: string; text: string }) {

@@ -797,6 +797,13 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
       },
       maintenanceSchedule: { findMany: jest.fn() },
       outsourcedProvider: { findFirst: jest.fn() },
+      vmmsPerson: {
+        findMany: jest.fn().mockResolvedValue([
+          { authUserId: 'admin-user', roles: ['ADMIN'], temporaryRoles: [] },
+          { authUserId: 'ops-user', roles: ['OPERATIONS'], temporaryRoles: [] },
+        ]),
+      },
+      notification: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
     };
     const prisma = {
       $transaction: jest.fn((callback) => callback(transaction)),

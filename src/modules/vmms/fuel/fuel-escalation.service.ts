@@ -23,7 +23,7 @@ export class FuelEscalationService {
           {
             days: 1,
             field: 'notifiedDay1At' as const,
-            roles: ['CHIEF_MECHANIC'],
+            roles: ['ADMIN', 'OPERATIONS'],
             label: 'Fuel anomaly Day 1 follow-up',
           },
           {
@@ -35,7 +35,7 @@ export class FuelEscalationService {
           {
             days: 7,
             field: 'notifiedDay7At' as const,
-            roles: ['CHIEF_MECHANIC', 'ADMIN', 'OPERATIONS', 'MECHANIC'],
+            roles: ['ADMIN', 'OPERATIONS'],
             label: 'Critical fuel anomaly',
           },
         ] as const;
@@ -102,6 +102,7 @@ export class FuelEscalationService {
                 message,
                 type: stage.days === 7 ? 'critical' : 'warning',
                 category: 'FUEL',
+                eventCode: 'FUEL_ESCALATION',
                 actionType: 'FUEL_MANAGEMENT',
                 actionTargetId: anomaly.id,
                 dedupeKey: `fuel-escalation:${anomaly.id}:day-${stage.days}:${person.authUserId}`,

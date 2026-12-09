@@ -167,6 +167,7 @@ export class ScheduledReportsService {
               message,
               type: 'info',
               category: 'REPORT',
+              eventCode: 'SCHEDULED_REPORT',
               actionType: 'REPORTS',
               dedupeKey: `scheduled-report:${reportType}:${periodKey}:${recipient.authUserId}`,
             })),

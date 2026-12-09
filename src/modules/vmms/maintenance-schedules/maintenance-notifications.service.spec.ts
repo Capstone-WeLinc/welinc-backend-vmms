@@ -5,7 +5,6 @@ describe('maintenance notifications', () => {
   const make = () => {
     const prisma = {
       maintenanceSchedule: { findMany: jest.fn().mockResolvedValue([]) },
-      mechanic: { findUnique: jest.fn() },
       vmmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
       notification: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
       vehicle: { findMany: jest.fn().mockResolvedValue([]) },
@@ -33,11 +32,9 @@ describe('maintenance notifications', () => {
         assignedMechanicId: 'a',
       },
     ]);
-    prisma.mechanic.findUnique.mockResolvedValue({
-      userId: 'a',
-      isActive: true,
-      role: 'MECHANIC',
-    });
+    prisma.vmmsPerson.findMany.mockResolvedValue([
+      { authUserId: 'a', temporaryRoles: [] },
+    ]);
     await service.evaluate();
     await service.evaluate();
     expect(prisma.maintenanceNotification.upsert).toHaveBeenCalledTimes(2);
@@ -115,10 +112,10 @@ describe('maintenance notifications', () => {
     expect(calls).toHaveLength(3);
     expect(
       calls[0][0].data.map((item: { userId: string }) => item.userId),
-    ).toEqual(['chief']);
+    ).toEqual(['chief', 'mechanic']);
     expect(
       calls[1][0].data.map((item: { userId: string }) => item.userId),
-    ).toEqual(['admin', 'operations']);
+    ).toEqual(['admin', 'operations', 'mechanic']);
     expect(
       calls[2][0].data.map((item: { userId: string }) => item.userId),
     ).toEqual(['chief', 'admin', 'operations', 'mechanic']);
@@ -209,9 +206,17 @@ describe('maintenance notifications', () => {
         'ops',
       ]);
     });
-    it('tells no mechanic before day 7', async () => {
+    it('includes the assigned mechanic in each escalation stage', async () => {
       const rows = await run(3, 'chief-a', 'mech-a');
-      expect(rows.map((r) => r.userId)).not.toContain('mech-a');
+      expect(to(rows, 'Maintenance overdue follow-up')).toEqual([
+        'chief-a',
+        'mech-a',
+      ]);
+      expect(to(rows, 'Maintenance overdue escalation')).toEqual([
+        'admin',
+        'mech-a',
+        'ops',
+      ]);
     });
     it('tells only the owning chief of the day 1 follow-up', async () => {
       const rows = await run(1, 'chief-b');

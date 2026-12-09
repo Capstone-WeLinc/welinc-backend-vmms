@@ -29,6 +29,13 @@ const maintenanceKinds = {
   ODOMETER_BUFFER: 'Odometer reminder',
 } as const;
 
+const maintenanceEventCodes = {
+  CREATED: 'MAINTENANCE_ASSIGNMENT',
+  DUE: 'MAINTENANCE_DUE',
+  OVERDUE: 'MAINTENANCE_OVERDUE',
+  ODOMETER_BUFFER: 'MAINTENANCE_ODOMETER_REMINDER',
+} as const;
+
 const maintenanceNotificationSelect = {
   id: true,
   scheduleId: true,
@@ -80,6 +87,7 @@ function decodeCursor(
   } catch {
     throw new BadRequestException('Invalid notification cursor.');
   }
+
 }
 
 function afterPosition(position?: CursorPosition) {
@@ -137,6 +145,7 @@ export class NotificationsService {
           message: true,
           type: true,
           category: true,
+          eventCode: true,
           actionType: true,
           actionTargetId: true,
           maintenanceScheduleId: true,
@@ -176,6 +185,7 @@ export class NotificationsService {
           id: item.id,
           source: 'general' as const,
           category: item.category,
+          eventCode: item.eventCode,
           title: item.title,
           message: item.message,
           severity: item.type,
@@ -191,6 +201,8 @@ export class NotificationsService {
         id: item.id,
         source: 'maintenance' as const,
         category: 'MAINTENANCE',
+        eventCode:
+          maintenanceEventCodes[item.kind as keyof typeof maintenanceEventCodes] ?? null,
         title:
           maintenanceKinds[item.kind as keyof typeof maintenanceKinds] ??
           'Maintenance update',
@@ -310,6 +322,7 @@ export class NotificationsService {
         message: true,
         type: true,
         category: true,
+        eventCode: true,
         actionType: true,
         actionTargetId: true,
         maintenanceScheduleId: true,
@@ -337,6 +350,7 @@ export class NotificationsService {
         message: true,
         type: true,
         category: true,
+        eventCode: true,
         actionType: true,
         actionTargetId: true,
         maintenanceScheduleId: true,
@@ -344,5 +358,87 @@ export class NotificationsService {
         createdAt: true,
       },
     });
+  }
+
+  async getPreferences(userId: string) {
+    const preferences = await this.prisma.vmmsNotificationPreference.findUnique({
+      where: { userId },
+    });
+    return {
+      inApp: true as const,
+      required: { email: true as const, push: true as const },
+      optional: {
+        odometerReminder: {
+          email: preferences?.odometerReminderEmail ?? false,
+          push: preferences?.odometerReminderPush ?? false,
+        },
+        scheduledReport: {
+          email: preferences?.scheduledReportEmail ?? false,
+          push: preferences?.scheduledReportPush ?? false,
+        },
+        systemAnnouncement: {
+          email: preferences?.systemAnnouncementEmail ?? false,
+          push: preferences?.systemAnnouncementPush ?? false,
+        },
+      },
+    };
+  }
+
+  async updatePreferences(
+    userId: string,
+    input: {
+      odometerReminderEmail?: boolean;
+      odometerReminderPush?: boolean;
+      scheduledReportEmail?: boolean;
+      scheduledReportPush?: boolean;
+      systemAnnouncementEmail?: boolean;
+      systemAnnouncementPush?: boolean;
+    },
+  ) {
+    const updated = await this.prisma.vmmsNotificationPreference.upsert({
+      where: { userId },
+      create: { userId, ...input },
+      update: input,
+    });
+    return {
+      inApp: true as const,
+      required: { email: true as const, push: true as const },
+      optional: {
+        odometerReminder: {
+          email: updated.odometerReminderEmail,
+          push: updated.odometerReminderPush,
+        },
+        scheduledReport: {
+          email: updated.scheduledReportEmail,
+          push: updated.scheduledReportPush,
+        },
+        systemAnnouncement: {
+          email: updated.systemAnnouncementEmail,
+          push: updated.systemAnnouncementPush,
+        },
+      },
+    };
+  }
+
+  async registerPushDevice(
+    userId: string,
+    input: { expoToken: string; platform: 'ios' | 'android' },
+  ) {
+    if (!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]+\]$/.test(input.expoToken)) {
+      throw new BadRequestException('A valid Expo push token is required.');
+    }
+    await this.prisma.vmmsPushDevice.upsert({
+      where: { expoToken: input.expoToken },
+      create: { userId, expoToken: input.expoToken, platform: input.platform },
+      update: { userId, platform: input.platform },
+    });
+    return { registered: true };
+  }
+
+  async unregisterPushDevice(userId: string, expoToken: string) {
+    const result = await this.prisma.vmmsPushDevice.deleteMany({
+      where: { userId, expoToken },
+    });
+    return { removed: result.count > 0 };
   }
 }

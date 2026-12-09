@@ -15,7 +15,6 @@ export class MaintenanceNotificationsService {
         where: {
           deletedAt: null,
           status: { notIn: ['COMPLETED', 'CANCELLED'] },
-          assignedMechanicId: { not: null },
         },
       });
       const vehicles = await this.prisma.vehicle.findMany({
@@ -38,10 +37,21 @@ export class MaintenanceNotificationsService {
         ODOMETER_BUFFER: 'Maintenance is approaching its odometer limit',
       };
       for (const schedule of schedules) {
-        const user = await this.prisma.mechanic.findUnique({
-          where: { userId: schedule.assignedMechanicId! },
+        if (!schedule.assignedMechanicId) continue;
+        const recipients = await this.prisma.vmmsPerson.findMany({
+          where: {
+            authUserId: schedule.assignedMechanicId,
+            isActive: true,
+            deleted: false,
+            erased: false,
+            roles: { has: 'MECHANIC' },
+          },
+          select: { authUserId: true, temporaryRoles: true },
         });
-        if (!user?.isActive || user.role !== 'MECHANIC') continue;
+        const mechanic = recipients.find(
+          (recipient) => !recipient.temporaryRoles.includes('MECHANIC'),
+        );
+        if (!mechanic) continue;
         for (const kind of scheduleEvents(
           schedule,
           readings.get(schedule.vehicleId) ?? null,
@@ -49,17 +59,18 @@ export class MaintenanceNotificationsService {
           await this.prisma.maintenanceNotification.upsert({
             where: {
               userId_scheduleId_kind: {
-                userId: user.userId!,
+                userId: mechanic.authUserId,
                 scheduleId: schedule.id,
                 kind,
               },
             },
             update: {},
             create: {
-              userId: user.userId!,
+              userId: mechanic.authUserId,
               scheduleId: schedule.id,
               kind,
               message: `${descriptions[kind]}: ${schedule.title} (${schedule.vehicleId}).`,
+              channelsQueuedAt: null,
             },
           });
         }
@@ -123,10 +134,13 @@ export class MaintenanceNotificationsService {
         );
         for (const stage of stages) {
           if (daysOverdue < stage.days) continue;
-          // A chief or mechanic can only open the work orders they own, so only that chief and
-          // the assigned mechanic are told
-          const recipients = people.filter((person) =>
-            person.roles.some(
+          // The assigned mechanic receives every work-order escalation; additional recipients follow the stage policy.
+          const recipients = people.filter((person) => {
+            const assignedMechanic =
+              person.authUserId === schedule.assignedMechanicId &&
+              person.roles.includes('MECHANIC') &&
+              !person.temporaryRoles.includes('MECHANIC');
+            const stageRecipient = person.roles.some(
               (role) =>
                 (stage.roles as readonly string[]).includes(role) &&
                 !person.temporaryRoles.includes(role) &&
@@ -134,8 +148,9 @@ export class MaintenanceNotificationsService {
                   person.authUserId === schedule.chiefMechanicId) &&
                 (role !== 'MECHANIC' ||
                   person.authUserId === schedule.assignedMechanicId),
-            ),
-          );
+            );
+            return assignedMechanic || stageRecipient;
+          });
           if (!recipients.length) continue;
           const workOrder = schedule.workOrderNumber || schedule.title;
           await this.prisma.notification.createMany({
@@ -146,6 +161,7 @@ export class MaintenanceNotificationsService {
               message: `${stage.critical ? 'Critical: ' : ''}${workOrder} is ${daysOverdue} day(s) overdue. The work-order status remains ${schedule.status}.`,
               type: stage.critical ? 'critical' : 'warning',
               category: 'MAINTENANCE',
+              eventCode: 'MAINTENANCE_ESCALATION',
               actionType: 'MAINTENANCE_SCHEDULE',
               actionTargetId: schedule.id,
               dedupeKey: `maintenance-escalation:${schedule.id}:day-${stage.days}:${person.authUserId}`,

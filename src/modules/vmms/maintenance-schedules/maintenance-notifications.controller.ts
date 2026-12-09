@@ -8,7 +8,7 @@ import type { ScheduleActor } from './schedule-access';
 
 @Controller('maintenance-schedules/notifications')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(UserRole.MECHANIC, UserRole.CHIEF_MECHANIC)
+@Roles(UserRole.MECHANIC)
 export class MaintenanceNotificationsController {
   constructor(
     private readonly notifications: MaintenanceNotificationsService,
