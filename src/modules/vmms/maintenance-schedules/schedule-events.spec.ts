@@ -3,7 +3,7 @@ import { scheduleEvents } from './schedule-events';
 
 const schedule = (values: Partial<MaintenanceSchedule> = {}) =>
   ({
-    status: 'PENDING',
+    status: 'UPCOMING',
     deletedAt: null,
     triggerType: 'ODOMETER',
     startingReferenceReadingKm: 10000,

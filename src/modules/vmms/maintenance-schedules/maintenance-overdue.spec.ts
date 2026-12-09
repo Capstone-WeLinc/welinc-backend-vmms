@@ -24,7 +24,7 @@ describe('daily maintenance overdue marking', () => {
     prisma.maintenanceSchedule.findMany.mockResolvedValue([
       {
         id: 'pending-expired',
-        status: MaintenanceStatus.PENDING,
+        status: MaintenanceStatus.UPCOMING,
         updatedAt,
         deletedAt: null,
         triggerType: MaintenanceTriggerType.TIME,
@@ -51,7 +51,7 @@ describe('daily maintenance overdue marking', () => {
       },
       {
         id: 'due-today',
-        status: MaintenanceStatus.PENDING,
+        status: MaintenanceStatus.UPCOMING,
         updatedAt,
         deletedAt: null,
         triggerType: MaintenanceTriggerType.TIME,
@@ -60,7 +60,7 @@ describe('daily maintenance overdue marking', () => {
       },
       {
         id: 'manual-target-expired',
-        status: MaintenanceStatus.PENDING,
+        status: MaintenanceStatus.UPCOMING,
         updatedAt,
         deletedAt: null,
         triggerType: MaintenanceTriggerType.MANUAL,
@@ -68,7 +68,7 @@ describe('daily maintenance overdue marking', () => {
       },
       {
         id: 'without-calendar-due-date',
-        status: MaintenanceStatus.PENDING,
+        status: MaintenanceStatus.UPCOMING,
         updatedAt,
         deletedAt: null,
         triggerType: MaintenanceTriggerType.MANUAL,
@@ -84,7 +84,7 @@ describe('daily maintenance overdue marking', () => {
         deletedAt: null,
         status: {
           in: [
-            MaintenanceStatus.PENDING,
+            MaintenanceStatus.UPCOMING,
             MaintenanceStatus.DUE,
             MaintenanceStatus.IN_PROGRESS,
           ],
@@ -96,14 +96,14 @@ describe('daily maintenance overdue marking', () => {
     expect(prisma.maintenanceSchedule.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'pending-expired',
-        status: MaintenanceStatus.PENDING,
+        status: MaintenanceStatus.UPCOMING,
         updatedAt,
         deletedAt: null,
       },
       data: expect.objectContaining({
         status: MaintenanceStatus.OVERDUE,
         workOrderProgress: expect.objectContaining({
-          overdueFromStatus: MaintenanceStatus.PENDING,
+          overdueFromStatus: MaintenanceStatus.UPCOMING,
           overdueAt: expect.any(String),
         }),
       }),
@@ -125,7 +125,7 @@ describe('daily maintenance overdue marking', () => {
     prisma.maintenanceSchedule.findMany.mockResolvedValue([
       {
         id: 'schedule',
-        status: MaintenanceStatus.PENDING,
+        status: MaintenanceStatus.UPCOMING,
         updatedAt,
         deletedAt: null,
         triggerType: MaintenanceTriggerType.TIME,

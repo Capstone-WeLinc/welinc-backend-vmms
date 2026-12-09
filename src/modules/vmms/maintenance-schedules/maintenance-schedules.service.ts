@@ -25,6 +25,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
 import { BmsAvailabilityService } from '../integrations/bms/bms-availability.service';
+import { BmsMaintenanceHoldsService } from '../integrations/bms/bms-maintenance-holds.service';
 import { VrmsRepairReferralsService } from '../integrations/vrms/vrms-repair-referrals.service';
 import {
   BlobStorageService,
@@ -88,6 +89,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function expectedReturnDate(value: string | null | undefined, fallback?: Date | null): Date | null {
+  if (value === undefined) return fallback ?? null;
+  if (value === null || value === '') return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new BadRequestException('Expected return date must use YYYY-MM-DD.');
+  }
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw new BadRequestException('Expected return date must be a valid calendar date.');
+  }
+  return parsed;
+}
+
 function asUnknownArray(value: unknown): unknown[] {
   return Array.isArray(value) ? (value as unknown[]) : [];
 }
@@ -101,6 +115,7 @@ export class MaintenanceSchedulesService {
     @Optional() private readonly storage?: BlobStorageService,
     @Optional() private readonly availability?: BmsAvailabilityService,
     @Optional() private readonly repairReferrals?: VrmsRepairReferralsService,
+    @Optional() private readonly bmsMaintenance?: BmsMaintenanceHoldsService,
   ) {}
 
   private fileStorage(): BlobStorageService {
@@ -624,6 +639,7 @@ export class MaintenanceSchedulesService {
     plateNumber: string;
     garageId: string | null;
     status: VehicleStatus;
+    odometer: number;
   } | null> {
     const where = {
       plateNumber: {
@@ -635,7 +651,13 @@ export class MaintenanceSchedulesService {
     };
     const vehicle = await tx.vehicle.findFirst({
       where,
-      select: { id: true, plateNumber: true, garageId: true, status: true },
+      select: {
+        id: true,
+        plateNumber: true,
+        garageId: true,
+        status: true,
+        odometer: true,
+      },
     });
     if (!vehicle && requireActive)
       throw new BadRequestException('Select an active registered truck.');
@@ -647,7 +669,13 @@ export class MaintenanceSchedulesService {
 
     const currentVehicle = await tx.vehicle.findFirst({
       where: { ...where, id: vehicle.id },
-      select: { id: true, plateNumber: true, garageId: true, status: true },
+      select: {
+        id: true,
+        plateNumber: true,
+        garageId: true,
+        status: true,
+        odometer: true,
+      },
     });
     if (!currentVehicle && requireActive) {
       throw new ConflictException(
@@ -666,6 +694,7 @@ export class MaintenanceSchedulesService {
     plateNumber: string;
     garageId: string | null;
     status: VehicleStatus;
+    odometer: number;
   }> {
     const vehicle = await this.lockVehicleForSchedule(tx, requestedPlate, true);
     if (!vehicle)
@@ -739,12 +768,12 @@ export class MaintenanceSchedulesService {
     excludeId?: string,
   ) {
     if (
-      (data.status ?? MaintenanceStatus.PENDING) !== MaintenanceStatus.PENDING
+      (data.status ?? MaintenanceStatus.UPCOMING) !== MaintenanceStatus.UPCOMING
     )
       return;
     const duplicates = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
       SELECT id FROM maintenance_schedules
-      WHERE status = 'PENDING' AND deleted_at IS NULL
+      WHERE status = 'UPCOMING' AND deleted_at IS NULL
         AND LOWER(BTRIM("vehicleId")) = LOWER(BTRIM(${data.vehicleId}))
         AND LOWER(BTRIM(title)) = LOWER(BTRIM(${data.title}))
         ${excludeId ? Prisma.sql`AND id <> ${excludeId}::uuid` : Prisma.empty}
@@ -858,6 +887,9 @@ export class MaintenanceSchedulesService {
           updatedAt: schedule.updatedAt,
           startDate: this.formatDateOnly(schedule.startDate),
           targetDueDate: this.formatDateOnly(schedule.targetDueDate),
+          expectedReturnDate: this.formatDateOnly(
+            schedule.targetDueDate ?? schedule.expectedReturnDate,
+          ),
           assignedMechanic: schedule.assignedMechanic,
           assignedMechanicId: schedule.assignedMechanicId,
           assignedDriver: schedule.assignedMechanic,
@@ -913,6 +945,7 @@ export class MaintenanceSchedulesService {
         updated_at?: Date | string | null;
         start_date?: Date | string | null;
         target_due_date?: Date | string | null;
+        expected_return_date?: Date | string | null;
         scheduled_date?: Date | string | null;
         assigned_mechanic: string | null;
         chief_mechanic_id?: string | null;
@@ -952,7 +985,7 @@ export class MaintenanceSchedulesService {
         ? 'WHERE deleted_at IS NULL'
         : '';
       const rows = await this.prisma.$queryRawUnsafe<RawScheduleRow[]>(
-        `SELECT id, ${optionalColumn('work_order_number')} AS work_order_number, ${optionalColumn('log_number')} AS log_number, ${optionalColumn('vehicle_id')} AS vehicleId, title, status, ${optionalColumn('priority')} AS priority, ${optionalColumn('created_at')} AS created_at, ${optionalColumn('completed_at')} AS completed_at, ${optionalColumn('updated_at')} AS updated_at, ${optionalColumn('start_date')} AS start_date, ${optionalColumn('target_due_date')} AS target_due_date, ${optionalColumn('scheduled_date')} AS scheduled_date, assigned_mechanic, ${optionalColumn('chief_mechanic_id')} AS chief_mechanic_id, ${optionalColumn('chief_mechanic')} AS chief_mechanic, account_type, ${optionalColumn('outsourced_provider')} AS outsourced_provider, checklist_template_id, ${optionalColumn('garage_id')} AS garage_id, odometer_reading, trigger_type, ${optionalColumn('interval_km')} AS interval_km, ${optionalColumn('buffer_distance_km')} AS buffer_distance_km, ${optionalColumn('starting_reference_reading_km')} AS starting_reference_reading_km, ${optionalColumn('interval_type')} AS interval_type, ${optionalColumn('time_interval_value')} AS time_interval_value, ${optionalColumn('time_interval_unit')} AS time_interval_unit, ${optionalColumn('start_reference_date')} AS start_reference_date, ${optionalColumn('previous_schedule_id')} AS previous_schedule_id, ${optionalColumn('work_order_progress')} AS work_order_progress, ${optionalColumn('approval_status')} AS approval_status, ${optionalColumn('parts_cost')} AS parts_cost, ${optionalColumn('labor_cost')} AS labor_cost, ${optionalColumn('total_cost')} AS total_cost FROM maintenance_schedules ${whereClause} ORDER BY ${dateOrder} DESC`,
+        `SELECT id, ${optionalColumn('work_order_number')} AS work_order_number, ${optionalColumn('log_number')} AS log_number, ${optionalColumn('vehicle_id')} AS vehicleId, title, status, ${optionalColumn('priority')} AS priority, ${optionalColumn('created_at')} AS created_at, ${optionalColumn('completed_at')} AS completed_at, ${optionalColumn('updated_at')} AS updated_at, ${optionalColumn('start_date')} AS start_date, ${optionalColumn('target_due_date')} AS target_due_date, ${optionalColumn('expected_return_date')} AS expected_return_date, ${optionalColumn('scheduled_date')} AS scheduled_date, assigned_mechanic, ${optionalColumn('chief_mechanic_id')} AS chief_mechanic_id, ${optionalColumn('chief_mechanic')} AS chief_mechanic, account_type, ${optionalColumn('outsourced_provider')} AS outsourced_provider, checklist_template_id, ${optionalColumn('garage_id')} AS garage_id, odometer_reading, trigger_type, ${optionalColumn('interval_km')} AS interval_km, ${optionalColumn('buffer_distance_km')} AS buffer_distance_km, ${optionalColumn('starting_reference_reading_km')} AS starting_reference_reading_km, ${optionalColumn('interval_type')} AS interval_type, ${optionalColumn('time_interval_value')} AS time_interval_value, ${optionalColumn('time_interval_unit')} AS time_interval_unit, ${optionalColumn('start_reference_date')} AS start_reference_date, ${optionalColumn('previous_schedule_id')} AS previous_schedule_id, ${optionalColumn('work_order_progress')} AS work_order_progress, ${optionalColumn('approval_status')} AS approval_status, ${optionalColumn('parts_cost')} AS parts_cost, ${optionalColumn('labor_cost')} AS labor_cost, ${optionalColumn('total_cost')} AS total_cost FROM maintenance_schedules ${whereClause} ORDER BY ${dateOrder} DESC`,
       );
       const checklistItemsByTemplateId = new Map<
         string,
@@ -993,7 +1026,7 @@ export class MaintenanceSchedulesService {
         });
 
         const canonical = this.canonicalScheduleFields({
-          status: r.status ?? MaintenanceStatus.PENDING,
+          status: r.status ?? MaintenanceStatus.UPCOMING,
           triggerType: r.trigger_type,
           intervalType: r.interval_type,
           targetDueDate: r.target_due_date ?? null,
@@ -1012,7 +1045,7 @@ export class MaintenanceSchedulesService {
           logNumber: r.log_number ?? null,
           vehicleId: r.vehicleId ?? '',
           title: r.title ?? '',
-          status: r.status ?? MaintenanceStatus.PENDING,
+          status: r.status ?? MaintenanceStatus.UPCOMING,
           computedStatus: canonical.computedStatus,
           priority: r.priority ?? MaintenancePriority.MEDIUM,
           date: this.formatDateOnly(r.created_at ?? r.scheduled_date ?? null),
@@ -1020,6 +1053,9 @@ export class MaintenanceSchedulesService {
           updatedAt: r.updated_at ?? r.created_at ?? null,
           startDate: this.formatDateOnly(r.start_date ?? null),
           targetDueDate: this.formatDateOnly(r.target_due_date ?? null),
+          expectedReturnDate: this.formatDateOnly(
+            r.target_due_date ?? r.expected_return_date ?? null,
+          ),
           dueDate: canonical.dueDate,
           dueOdometer: canonical.dueOdometer,
           assignedMechanic: r.assigned_mechanic ?? null,
@@ -1066,6 +1102,48 @@ export class MaintenanceSchedulesService {
     }
   }
 
+  private async prepareBmsMaintenanceHold(input: {
+    scheduleId: string;
+    vehiclePlate: string;
+    startDate: Date;
+    expectedReturnDate: Date | null;
+    requestId?: string;
+    conflictAcknowledgement?: string;
+  }) {
+    if (!this.bmsMaintenance) return null;
+    const vehicle = await this.prisma.vehicle.findFirst({
+      where: {
+        plateNumber: input.vehiclePlate.trim().toUpperCase(),
+        isActive: true,
+        deletedAt: null,
+      },
+      select: { id: true, plateNumber: true },
+    });
+    if (!vehicle) throw new NotFoundException('Active VMMS vehicle not found for BMS maintenance scheduling.');
+    const startDate = this.formatDateOnly(input.startDate)!;
+    const endDate = this.formatDateOnly(input.expectedReturnDate ?? input.startDate)!;
+    const preview = await this.bmsMaintenance.preview(vehicle.id, startDate, endDate);
+    const { hold, conflicts, conflictHash } = await this.bmsMaintenance.requestHold({
+      scheduleId: input.scheduleId,
+      vehicleId: vehicle.id,
+      vehiclePlate: vehicle.plateNumber,
+      startDate,
+      endDate,
+    }, input.requestId);
+    if (conflicts.length && input.conflictAcknowledgement !== conflictHash) {
+      throw new ConflictException({
+        code: 'BMS_CONFLICT_REVIEW_REQUIRED',
+        message: 'Review the BMS bookings affected by this maintenance window, then confirm to continue.',
+        bmsScheduleId: input.scheduleId,
+        bmsHoldRequestId: hold.holdRequestId,
+        bmsConflictAcknowledgement: conflictHash,
+        conflicts,
+        preview,
+      });
+    }
+    return { holdRecordId: hold.id, holdId: hold.holdId!, conflicts, conflictHash };
+  }
+
   async create(data: CreateMaintenanceScheduleDto, actor?: ScheduleActor) {
     if (data.status === 'CANCELLED')
       throw new BadRequestException(
@@ -1098,6 +1176,10 @@ export class MaintenanceSchedulesService {
       throw new BadRequestException(
         'A target due date is required for time-based maintenance schedules.',
       );
+    const expectedReturn =
+      triggerType === MaintenanceTriggerType.TIME
+        ? targetDueDate
+        : expectedReturnDate(data.expectedReturnDate);
     await this.assertNoPendingDuplicate(this.prisma, data);
     const checklist = await this.resolveChecklistTemplate(this.prisma, data);
     const workOrderProgress = this.normalizeWorkOrderProgress(
@@ -1115,7 +1197,15 @@ export class MaintenanceSchedulesService {
       data,
     );
 
-    const scheduleId = randomUUID();
+    const scheduleId = data.bmsScheduleId ?? randomUUID();
+    const bmsHold = await this.prepareBmsMaintenanceHold({
+      scheduleId,
+      vehiclePlate: data.vehicleId,
+      startDate,
+      expectedReturnDate: expectedReturn,
+      requestId: data.bmsHoldRequestId,
+      conflictAcknowledgement: data.bmsConflictAcknowledgement,
+    });
     let schedule: Awaited<ReturnType<typeof this.prisma.maintenanceSchedule.create>>;
     try {
       schedule = await this.prisma
@@ -1140,7 +1230,8 @@ export class MaintenanceSchedulesService {
             garageId: selectedVehicle.garageId,
             startDate,
             targetDueDate,
-            status: data.status ?? MaintenanceStatus.PENDING,
+            expectedReturnDate: expectedReturn,
+            status: data.status ?? MaintenanceStatus.UPCOMING,
             priority: data.priority ?? MaintenancePriority.MEDIUM,
             ...(await this.resolveAssignedMechanic(data)),
             chiefMechanicId,
@@ -1161,9 +1252,13 @@ export class MaintenanceSchedulesService {
             totalCost: normalizedCosts.totalCost ?? undefined,
           },
         });
+        if (bmsHold) await this.bmsMaintenance!.queueConfirm(tx, bmsHold.holdId, created);
         return created;
       });
     } catch (error) {
+      if (bmsHold) await this.bmsMaintenance?.queueRelease(bmsHold.holdRecordId).catch((releaseError) => {
+        this.logger.error(`Could not queue release for BMS hold ${bmsHold.holdId}.`, releaseError instanceof Error ? releaseError.stack : undefined);
+      });
       throw await this.handleScheduleWriteConflict(error, data);
     }
 
@@ -1186,6 +1281,9 @@ export class MaintenanceSchedulesService {
       date: schedule.createdAt.toISOString().slice(0, 10),
       startDate: this.formatDateOnly(schedule.startDate),
       targetDueDate: this.formatDateOnly(schedule.targetDueDate),
+      expectedReturnDate: this.formatDateOnly(
+        schedule.targetDueDate ?? schedule.expectedReturnDate,
+      ),
       dueDate: canonical.dueDate,
       dueOdometer: canonical.dueOdometer,
       assignedMechanic: schedule.assignedMechanic,
@@ -1215,6 +1313,7 @@ export class MaintenanceSchedulesService {
       partsCost: costs.partsCost,
       laborCost: costs.laborCost,
       totalCost: costs.totalCost,
+      bmsMaintenance: bmsHold ? { status: 'CONFIRMATION_QUEUED', conflicts: bmsHold.conflicts } : { status: 'NOT_CONNECTED' },
     };
   }
 
@@ -1231,6 +1330,56 @@ export class MaintenanceSchedulesService {
       throw new ForbiddenException(
         'Use the assigned work order workflow to submit or complete work.',
       );
+    const beforeUpdate = await this.prisma.maintenanceSchedule.findUnique({ where: { id } });
+    if (!beforeUpdate) throw new NotFoundException('Maintenance schedule not found.');
+    const proposedStartDate = validateStartDate(data.startDate, beforeUpdate.startDate);
+    const proposedTime = validateTimeSchedule(data, beforeUpdate);
+    const proposedTriggerType = data.triggerType ?? beforeUpdate.triggerType;
+    const proposedTargetDueDate =
+      proposedTriggerType === MaintenanceTriggerType.ODOMETER
+        ? null
+        : validateTargetDueDate(
+            data.targetDueDate,
+            proposedStartDate,
+            beforeUpdate.targetDueDate,
+          ) ??
+          (proposedTime.startReferenceDate && getTimeInterval(proposedTime)
+            ? addTimeInterval(
+                proposedTime.startReferenceDate,
+                getTimeInterval(proposedTime)!,
+              )
+            : null);
+    if (
+      !proposedTargetDueDate &&
+      proposedTriggerType !== MaintenanceTriggerType.ODOMETER
+    ) {
+      throw new BadRequestException(
+        'A target due date is required for time-based maintenance schedules.',
+      );
+    }
+    const proposedReturnDate =
+      proposedTriggerType === MaintenanceTriggerType.TIME
+        ? proposedTargetDueDate
+        : expectedReturnDate(
+            data.expectedReturnDate,
+            beforeUpdate.expectedReturnDate,
+          );
+    const proposedVehiclePlate = data.vehicleId?.trim().toUpperCase() || beforeUpdate.vehicleId;
+    const bmsWindowChanged =
+      proposedVehiclePlate !== beforeUpdate.vehicleId.trim().toUpperCase() ||
+      this.formatDateOnly(proposedStartDate) !== this.formatDateOnly(beforeUpdate.startDate) ||
+      this.formatDateOnly(proposedReturnDate) !== this.formatDateOnly(beforeUpdate.expectedReturnDate);
+    let bmsHold: Awaited<ReturnType<MaintenanceSchedulesService['prepareBmsMaintenanceHold']>> = null;
+    if (bmsWindowChanged) {
+      bmsHold = await this.prepareBmsMaintenanceHold({
+        scheduleId: beforeUpdate.id,
+        vehiclePlate: proposedVehiclePlate,
+        startDate: proposedStartDate,
+        expectedReturnDate: proposedReturnDate,
+        requestId: data.bmsHoldRequestId,
+        conflictAcknowledgement: data.bmsConflictAcknowledgement,
+      });
+    }
     const workOrderProgress = this.normalizeWorkOrderProgress(
       data.workOrderProgress ?? data.work_order_progress,
     );
@@ -1267,7 +1416,7 @@ export class MaintenanceSchedulesService {
           (previous.status === MaintenanceStatus.OVERDUE &&
           previousProgress.overdueFromStatus === MaintenanceStatus.IN_PROGRESS
             ? previous.status
-            : MaintenanceStatus.PENDING);
+            : MaintenanceStatus.UPCOMING);
         if (vehicleChanged && workHasStarted) {
           throw new BadRequestException(
             'The assigned truck cannot be changed after work has started.',
@@ -1324,6 +1473,13 @@ export class MaintenanceSchedulesService {
           throw new BadRequestException(
             'A target due date is required for time-based maintenance schedules.',
           );
+        const expectedReturn =
+          triggerType === MaintenanceTriggerType.TIME
+            ? targetDueDate
+            : expectedReturnDate(
+                data.expectedReturnDate,
+                previous.expectedReturnDate,
+              );
         if (
           ['IN_PROGRESS', 'DONE'].includes(previous.status) &&
           startDate.getTime() !== previous.startDate?.getTime()
@@ -1355,6 +1511,7 @@ export class MaintenanceSchedulesService {
             vehicleId: scheduleData.vehicleId,
             startDate,
             targetDueDate,
+            expectedReturnDate: expectedReturn,
             status: statusToPersist,
             priority: data.priority ?? previous.priority,
             ...(await this.resolveAssignedMechanic(scheduleData)),
@@ -1381,6 +1538,7 @@ export class MaintenanceSchedulesService {
             totalCost: normalizedCosts.totalCost ?? undefined,
           },
         });
+        if (bmsHold) await this.bmsMaintenance!.queueConfirm(tx, bmsHold.holdId, updated);
 
         const datesChanged =
           this.formatDateOnly(previous.startDate) !==
@@ -1419,6 +1577,9 @@ export class MaintenanceSchedulesService {
         return updated;
       });
     } catch (error) {
+      if (bmsHold) await this.bmsMaintenance?.queueRelease(bmsHold.holdRecordId).catch((releaseError) => {
+        this.logger.error(`Could not queue release for BMS hold ${bmsHold.holdId}.`, releaseError instanceof Error ? releaseError.stack : undefined);
+      });
       throw await this.handleScheduleWriteConflict(error, data, id);
     }
 
@@ -1445,6 +1606,9 @@ export class MaintenanceSchedulesService {
       date: this.formatDateOnly(schedule.createdAt),
       startDate: this.formatDateOnly(schedule.startDate),
       targetDueDate: this.formatDateOnly(schedule.targetDueDate),
+      expectedReturnDate: this.formatDateOnly(
+        schedule.targetDueDate ?? schedule.expectedReturnDate,
+      ),
       dueDate: canonical.dueDate,
       dueOdometer: canonical.dueOdometer,
       assignedMechanic: schedule.assignedMechanic,
@@ -1472,6 +1636,7 @@ export class MaintenanceSchedulesService {
       partsCost: costs.partsCost,
       laborCost: costs.laborCost,
       totalCost: costs.totalCost,
+      bmsMaintenance: bmsHold ? { status: 'CONFIRMATION_QUEUED', conflicts: bmsHold.conflicts } : { status: 'UNCHANGED' },
     };
   }
 
@@ -2071,7 +2236,7 @@ export class MaintenanceSchedulesService {
             'Schedule cannot be cancelled once work has started. Use ‘Extension’ instead.',
           );
         }
-        if (!['PENDING', 'DUE', 'OVERDUE'].includes(schedule.status)) {
+        if (!['UPCOMING', 'DUE', 'OVERDUE'].includes(schedule.status)) {
           throw new BadRequestException(
             'This schedule has already been cancelled.',
           );
@@ -2206,7 +2371,7 @@ export class MaintenanceSchedulesService {
                 id,
                 status: {
                   in: [
-                    MaintenanceStatus.PENDING,
+                    MaintenanceStatus.UPCOMING,
                     MaintenanceStatus.DUE,
                     MaintenanceStatus.OVERDUE,
                   ],
@@ -2229,6 +2394,19 @@ export class MaintenanceSchedulesService {
               ? 'The maintenance log changed. Refresh before approving the void request.'
               : 'The schedule can no longer be cancelled because its status changed or work has started.',
           );
+        }
+        if (!isMaintenanceLogVoid && this.bmsMaintenance) {
+          const vehicle = await tx.vehicle.findFirst({
+            where: { plateNumber: schedule.vehicleId },
+            select: { id: true },
+          });
+          if (vehicle) {
+            await this.bmsMaintenance.queueCancellation(tx, {
+              scheduleId: schedule.id,
+              vmmsVehicleId: vehicle.id,
+              workOrderNumber: schedule.workOrderNumber,
+            });
+          }
         }
       }
 
@@ -3071,6 +3249,19 @@ export class MaintenanceSchedulesService {
             tx,
             accessible.vehicleId,
           );
+          if (accessible.triggerType === MaintenanceTriggerType.ODOMETER) {
+            const dueOdometer = scheduleDue(accessible).dueOdometer;
+            if (vehicle.odometer <= 0 || dueOdometer == null) {
+              throw new BadRequestException(
+                'Cannot start this odometer-based work order until the current vehicle odometer and due odometer are recorded. This work order will remain queued.',
+              );
+            }
+            if (vehicle.odometer < dueOdometer) {
+              throw new BadRequestException(
+                `Cannot start this work order yet. The current odometer is ${vehicle.odometer.toLocaleString()} km and the due odometer is ${dueOdometer.toLocaleString()} km. This work order will remain queued until the vehicle reaches its service interval.`,
+              );
+            }
+          }
           const openRepair = await tx.vrmsRepairIntegrationState.findFirst({
             where: {
               vehicleId: vehicle.id,
@@ -3228,7 +3419,7 @@ export class MaintenanceSchedulesService {
           {
             vehicleId: accessible.vehicleId,
             title: accessible.title,
-            status: MaintenanceStatus.PENDING,
+            status: MaintenanceStatus.UPCOMING,
           },
           id,
         ),
@@ -3251,6 +3442,9 @@ export class MaintenanceSchedulesService {
       status: schedule.status,
       computedStatus: canonical.computedStatus,
       targetDueDate: this.formatDateOnly(schedule.targetDueDate),
+      expectedReturnDate: this.formatDateOnly(
+        schedule.targetDueDate ?? schedule.expectedReturnDate,
+      ),
       dueDate: canonical.dueDate,
       dueOdometer: canonical.dueOdometer,
       nextSchedule: nextSchedule
@@ -3634,11 +3828,11 @@ export class MaintenanceSchedulesService {
 
     const due = scheduleDue(normalized as any);
     const status = (schedule.status ??
-      MaintenanceStatus.PENDING) as MaintenanceStatus;
+      MaintenanceStatus.UPCOMING) as MaintenanceStatus;
     let computedStatus: MaintenanceStatus = status;
 
     if (
-      status === MaintenanceStatus.PENDING ||
+      status === MaintenanceStatus.UPCOMING ||
       status === MaintenanceStatus.DUE ||
       status === MaintenanceStatus.OVERDUE
     ) {
@@ -3647,11 +3841,11 @@ export class MaintenanceSchedulesService {
         due.dueDate
       ) {
         const today = this.manilaDateString();
-        if (today < due.dueDate) computedStatus = MaintenanceStatus.PENDING;
+        if (today < due.dueDate) computedStatus = MaintenanceStatus.UPCOMING;
         else if (today === due.dueDate) computedStatus = MaintenanceStatus.DUE;
         else computedStatus = MaintenanceStatus.OVERDUE;
       }
-      // Odometer-derived PENDING/DUE/OVERDUE requires current vehicle odometer; preserve stored status when unavailable.
+      // Odometer-derived UPCOMING/DUE/OVERDUE requires current vehicle odometer; preserve stored status when unavailable.
     }
 
     return {
@@ -3998,7 +4192,7 @@ export class MaintenanceSchedulesService {
       create: {
         vehicleId: selectedVehicle.plateNumber,
         title: schedule.title,
-        status: MaintenanceStatus.PENDING,
+        status: MaintenanceStatus.UPCOMING,
         priority: schedule.priority,
         assignedMechanic: schedule.assignedMechanic,
         assignedMechanicId: schedule.assignedMechanicId,

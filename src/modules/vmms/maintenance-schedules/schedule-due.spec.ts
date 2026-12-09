@@ -2,7 +2,7 @@ import { MaintenanceStatus } from '@prisma/client';
 import { odometerScheduleStatus } from './schedule-due';
 
 const schedule = {
-  status: MaintenanceStatus.PENDING,
+  status: MaintenanceStatus.UPCOMING,
   triggerType: 'ODOMETER',
   startingReferenceReadingKm: 10000,
   odometerReading: 10000,
@@ -12,7 +12,7 @@ const schedule = {
 
 describe('odometer schedule status', () => {
   it.each([
-    [14499, MaintenanceStatus.PENDING],
+    [14499, MaintenanceStatus.UPCOMING],
     [14500, MaintenanceStatus.DUE],
     [15000, MaintenanceStatus.DUE],
     [15001, MaintenanceStatus.OVERDUE],

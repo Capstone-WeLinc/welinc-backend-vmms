@@ -28,7 +28,7 @@ describe('maintenance notifications', () => {
         id: 's',
         title: 'Oil',
         vehicleId: 'ABC',
-        status: 'PENDING',
+        status: 'UPCOMING',
         assignedMechanicId: 'a',
       },
     ]);

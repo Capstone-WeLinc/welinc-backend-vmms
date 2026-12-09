@@ -163,6 +163,13 @@ export class NotificationDeliveryService {
       include: { notification: true; maintenanceNotification: true };
     }>,
   ): Promise<void> {
+    if (item.channel === 'EMAIL' && !this.mail.isConfigured) {
+      await this.prisma.notificationDelivery.updateMany({
+        where: { id: item.id, status: 'QUEUED' },
+        data: { status: 'SKIPPED', lastError: 'smtp_not_configured' },
+      });
+      return;
+    }
     try {
       if (item.channel === 'EMAIL') await this.sendEmail(item);
       else if (item.channel === 'PUSH') await this.sendPush(item);

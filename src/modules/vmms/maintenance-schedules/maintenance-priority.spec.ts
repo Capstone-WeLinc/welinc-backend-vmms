@@ -3,7 +3,7 @@ import { MaintenancePriority, MaintenanceStatus } from '@prisma/client';
 import { MaintenanceSchedulesService } from './maintenance-schedules.service';
 
 describe('maintenance work-order priority', () => {
-  const makeService = (status = MaintenanceStatus.PENDING) => {
+  const makeService = (status = MaintenanceStatus.UPCOMING) => {
     const prisma = {
       maintenanceSchedule: {
         findUnique: jest.fn().mockResolvedValue({ id: 'schedule-1', status }),

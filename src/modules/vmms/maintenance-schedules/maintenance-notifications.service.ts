@@ -75,9 +75,10 @@ export class MaintenanceNotificationsService {
           });
         }
       }
-    } catch {
+    } catch (error) {
       this.logger.error(
         'Maintenance notification evaluation failed; check database migrations and connectivity.',
+        error instanceof Error ? error.stack : undefined,
       );
     }
   }

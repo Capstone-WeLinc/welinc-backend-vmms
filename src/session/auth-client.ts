@@ -5,6 +5,8 @@ import { SESSION_CONFIG, type SessionConfig } from './session.config';
 /** welinc-auth gets 3 s to answer, then VMMS treats it as unavailable (spec 0003, AC-16a). */
 export const AUTH_CALL_TIMEOUT_MS = 3_000;
 
+export type SystemRolesEntry = { system: string; roles: string[] };
+
 /** The user grants answer of `/auth/token` (spec 0001 section 5, spec 0003). */
 export type UserGrant = {
   accessToken: string;
@@ -21,6 +23,10 @@ export type UserGrant = {
     roles: { role: string; system: string }[];
     /** Every system the user holds, launcher order (spec 0007, AC-8); empty from an older welinc-auth. */
     systems: string[];
+    /** Display-only roles for the suite switcher; empty from an older welinc-auth. */
+    systemRoles: SystemRolesEntry[];
+    /** Display-only Suite management availability; false from an older welinc-auth. */
+    suiteAdmin: boolean;
   };
 };
 
@@ -226,6 +232,21 @@ export function toGrant(
       systems: Array.isArray(user['systems'])
         ? user['systems'].filter((s): s is string => typeof s === 'string')
         : [],
+      systemRoles: readSystemRoles(user['systemRoles']),
+      suiteAdmin: user['suiteAdmin'] === true,
     },
   };
+}
+
+function readSystemRoles(value: unknown): SystemRolesEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): SystemRolesEntry[] => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return [];
+    const record = entry as Record<string, unknown>;
+    if (typeof record['system'] !== 'string' || !Array.isArray(record['roles'])) return [];
+    return [{
+      system: record['system'],
+      roles: record['roles'].filter((role): role is string => typeof role === 'string'),
+    }];
+  });
 }

@@ -21,13 +21,17 @@ describe('NotificationsService inbox', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         findFirst: jest.fn().mockResolvedValue(null),
       },
+      vmmsPushDevice: { count: jest.fn().mockResolvedValue(0) },
       $transaction: jest.fn(async (queries: Promise<unknown>[]) =>
         Promise.all(queries),
       ),
     };
     return {
       prisma,
-      service: new NotificationsService(prisma as unknown as PrismaService),
+      service: new NotificationsService(
+        prisma as unknown as PrismaService,
+        { isConfigured: false } as unknown as import('../shared/mail.service').MailService,
+      ),
     };
   };
 

@@ -295,7 +295,7 @@ export class MaintenancePredictionsService {
         where: {
           deletedAt: null,
           triggerType: MaintenanceTriggerType.ODOMETER,
-          status: { in: [MaintenanceStatus.PENDING, MaintenanceStatus.DUE] },
+          status: { in: [MaintenanceStatus.UPCOMING, MaintenanceStatus.DUE] },
         },
         select: {
           id: true,

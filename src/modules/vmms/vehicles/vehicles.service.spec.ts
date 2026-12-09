@@ -449,7 +449,7 @@ describe('VehiclesService garage branch assignment', () => {
     prisma.maintenanceSchedule.findMany.mockResolvedValue([
       {
         id: 'schedule-due',
-        status: 'PENDING',
+        status: 'UPCOMING',
         triggerType: 'ODOMETER',
         startingReferenceReadingKm: 10000,
         odometerReading: 10000,
@@ -488,7 +488,7 @@ describe('VehiclesService garage branch assignment', () => {
     expect(prisma.maintenanceSchedule.updateMany).toHaveBeenNthCalledWith(1, {
       where: {
         id: 'schedule-due',
-        status: 'PENDING',
+        status: 'UPCOMING',
         updatedAt: new Date('2026-01-01T00:00:00.000Z'),
         deletedAt: null,
       },

@@ -36,7 +36,7 @@ export class MaintenanceOverdueService {
         deletedAt: null,
         status: {
           in: [
-            MaintenanceStatus.PENDING,
+            MaintenanceStatus.UPCOMING,
             MaintenanceStatus.DUE,
             MaintenanceStatus.IN_PROGRESS,
           ],

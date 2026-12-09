@@ -18,7 +18,7 @@ describe('Pending schedule uniqueness', () => {
     startDate: new Date('2099-01-01T00:00:00Z'),
     targetDueDate: new Date('2099-02-01T00:00:00Z'),
     id: '00000000-0000-4000-8000-000000000001',
-    status: 'PENDING',
+    status: 'UPCOMING',
     createdAt: new Date(),
     deletedAt: null,
   };
@@ -50,6 +50,7 @@ describe('Pending schedule uniqueness', () => {
         ]),
       },
       maintenanceSchedule: {
+        findUnique: jest.fn().mockResolvedValue(previous),
         create: jest
           .fn()
           .mockImplementation(async ({ data }) => ({ ...previous, ...data })),
@@ -94,7 +95,7 @@ describe('Pending schedule uniqueness', () => {
   it('checks normalized keys, only active Pending rows, with bound parameters', async () => {
     await service.create(input);
     const query = prisma.$queryRaw.mock.calls[0][0] as Prisma.Sql;
-    expect(query.sql).toContain("status = 'PENDING' AND deleted_at IS NULL");
+    expect(query.sql).toContain("status = 'UPCOMING' AND deleted_at IS NULL");
     expect(query.sql).toContain('LOWER(BTRIM("vehicleId")) = LOWER(BTRIM(?))');
     expect(query.sql).toContain('LOWER(BTRIM(title)) = LOWER(BTRIM(?))');
     expect(query.values).toEqual([input.vehicleId, input.title]);
@@ -242,7 +243,7 @@ describe('Pending schedule uniqueness', () => {
     expect(prisma.maintenanceSchedule.update).not.toHaveBeenCalled();
   });
 
-  it.each([MaintenanceStatus.PENDING, MaintenanceStatus.DUE])(
+  it.each([MaintenanceStatus.UPCOMING, MaintenanceStatus.DUE])(
     'prevents started overdue work from returning to %s',
     async (status) => {
       prisma.maintenanceSchedule.findUniqueOrThrow.mockResolvedValue({
@@ -286,7 +287,7 @@ describe('Pending schedule uniqueness', () => {
       ...previous,
       status: MaintenanceStatus.OVERDUE,
       workOrderProgress: {
-        overdueFromStatus: MaintenanceStatus.PENDING,
+        overdueFromStatus: MaintenanceStatus.UPCOMING,
       },
     });
     prisma.vehicle.findFirst.mockResolvedValue({
@@ -329,7 +330,7 @@ describe('Pending schedule uniqueness', () => {
     await expect(
       service.update(previous.id, {
         ...input,
-        status: MaintenanceStatus.PENDING,
+        status: MaintenanceStatus.UPCOMING,
       }),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.maintenanceSchedule.update).not.toHaveBeenCalled();

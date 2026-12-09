@@ -13,7 +13,7 @@ describe('Odometer schedule validation', () => {
   };
   const previous = {
     ...input,
-    status: 'PENDING',
+    status: 'UPCOMING',
     odometerReading: 12000,
     intervalKm: 5000,
     startingReferenceReadingKm: 10000,

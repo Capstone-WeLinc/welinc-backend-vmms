@@ -7,6 +7,7 @@ import {
 import { isUUID } from 'class-validator';
 import { Prisma } from '@prisma/client';
 import { PrismaService as DatabaseService } from '../shared/prisma.service';
+import { MailService } from '../shared/mail.service';
 import {
   NotificationsInboxQueryDto,
   NotificationCategory,
@@ -106,6 +107,7 @@ export class NotificationsService {
   constructor(
     @Inject(DatabaseService)
     private readonly prisma: DatabaseService,
+    private readonly mail: MailService,
   ) {}
 
   async inbox(userId: string, query: NotificationsInboxQueryDto) {
@@ -364,9 +366,16 @@ export class NotificationsService {
     const preferences = await this.prisma.vmmsNotificationPreference.findUnique({
       where: { userId },
     });
+    const pushDevices = await this.prisma.vmmsPushDevice.count({
+      where: { userId },
+    });
     return {
       inApp: true as const,
       required: { email: true as const, push: true as const },
+      delivery: {
+        emailAvailable: this.mail.isConfigured,
+        pushDeviceRegistered: pushDevices > 0,
+      },
       optional: {
         odometerReminder: {
           email: preferences?.odometerReminderEmail ?? false,
@@ -400,9 +409,16 @@ export class NotificationsService {
       create: { userId, ...input },
       update: input,
     });
+    const pushDevices = await this.prisma.vmmsPushDevice.count({
+      where: { userId },
+    });
     return {
       inApp: true as const,
       required: { email: true as const, push: true as const },
+      delivery: {
+        emailAvailable: this.mail.isConfigured,
+        pushDeviceRegistered: pushDevices > 0,
+      },
       optional: {
         odometerReminder: {
           email: updated.odometerReminderEmail,

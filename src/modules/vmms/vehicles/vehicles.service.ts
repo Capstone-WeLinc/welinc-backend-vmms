@@ -978,7 +978,10 @@ export class VehiclesService {
           await this.fleetChanges.recordChange(tx, {
             entityType: 'VEHICLE',
             entityId: id,
-            changeType: 'VEHICLE_UPDATED',
+            changeType:
+              previous.isActive && !updated.isActive
+                ? 'VEHICLE_DEACTIVATED'
+                : 'VEHICLE_UPDATED',
           });
         }
 
@@ -1360,7 +1363,7 @@ export class VehiclesService {
         triggerType: 'ODOMETER',
         status: {
           in: [
-            MaintenanceStatus.PENDING,
+            MaintenanceStatus.UPCOMING,
             MaintenanceStatus.DUE,
             MaintenanceStatus.OVERDUE,
           ],

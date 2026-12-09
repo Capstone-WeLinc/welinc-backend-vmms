@@ -67,7 +67,7 @@ describe('Admin maintenance-log cancellation', () => {
   });
 
   it.each([
-    MaintenanceStatus.PENDING,
+    MaintenanceStatus.UPCOMING,
     MaintenanceStatus.DUE,
     MaintenanceStatus.OVERDUE,
     MaintenanceStatus.IN_PROGRESS,

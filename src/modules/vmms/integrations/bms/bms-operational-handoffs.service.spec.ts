@@ -7,6 +7,7 @@ import { BmsOperationalHandoffsService } from './bms-operational-handoffs.servic
 describe('BmsOperationalHandoffsService', () => {
   const tx = {
     $executeRaw: jest.fn(),
+    $queryRaw: jest.fn(),
     vehicle: { findFirst: jest.fn() },
     vmmsPerson: {
       findMany: jest.fn().mockResolvedValue([
@@ -41,6 +42,7 @@ describe('BmsOperationalHandoffsService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    tx.$queryRaw.mockResolvedValue([]);
     prisma.$transaction.mockImplementation(
       (callback: (arg: Prisma.TransactionClient) => unknown) =>
         callback(tx as unknown as Prisma.TransactionClient),

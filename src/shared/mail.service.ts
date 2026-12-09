@@ -6,6 +6,10 @@ export class MailService {
   private readonly logger = new Logger(MailService.name);
   private transporter: nodemailer.Transporter | null = null;
 
+  get isConfigured(): boolean {
+    return this.transporter !== null;
+  }
+
   constructor() {
     const host = process.env.SMTP_HOST;
     const port = process.env.SMTP_PORT

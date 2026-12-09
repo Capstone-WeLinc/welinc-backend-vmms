@@ -33,7 +33,7 @@ describe('Numeric time intervals', () => {
     const schedule = {
       ...configuration,
       triggerType: 'TIME',
-      status: 'PENDING',
+      status: 'UPCOMING',
       deletedAt: null,
     } as any;
     expect(scheduleDue(schedule).dueDate).toBe(expected);
