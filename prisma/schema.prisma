@@ -119,12 +119,14 @@ enum MaintenanceScheduleExtensionReviewStatus {
   PENDING
   APPROVED
   REJECTED
+  CANCELLED
 }
 
 enum MaintenanceScheduleExtensionAuditEventType {
   REQUESTED
   APPROVED
   REJECTED
+  CANCELLED
 }
 
 enum MaintenanceScheduleRescheduleSource {

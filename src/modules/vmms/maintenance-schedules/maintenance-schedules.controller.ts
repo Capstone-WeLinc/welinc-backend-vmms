@@ -118,6 +118,20 @@ export class MaintenanceSchedulesController {
     );
   }
 
+  @Roles(UserRole.MECHANIC)
+  @Delete(':id/extensions/:requestId')
+  async cancelExtension(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @Req() req: { user: ScheduleActor },
+  ) {
+    return this.maintenanceSchedulesService.cancelExtensionRequest(
+      id,
+      requestId,
+      req.user,
+    );
+  }
+
   @Roles(
     UserRole.ADMIN,
     UserRole.OPERATIONS,
