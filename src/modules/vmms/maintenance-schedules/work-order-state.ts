@@ -5,8 +5,8 @@ import {
 } from '@prisma/client';
 
 const stageLabels: Record<MaintenanceStatus, string> = {
-  PENDING: 'Pending',
-  DUE: 'Pending',
+  UPCOMING: 'Upcoming',
+  DUE: 'Due',
   IN_PROGRESS: 'In Progress',
   DONE: 'Done',
   COMPLETED: 'Completed',
@@ -140,7 +140,7 @@ export function progressForClient(
         : returnedForRepair
           ? 'Returned'
           : decisionLabels[decision]
-      : (stageLabels[schedule.status as MaintenanceStatus] ?? 'Pending'),
+      : (stageLabels[schedule.status as MaintenanceStatus] ?? 'Upcoming'),
     approvalStatus: decisionLabels[decision],
     mechanicSubmitted:
       schedule.approvalStatus !== undefined

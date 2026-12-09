@@ -14,7 +14,7 @@ describe('work order start date enforcement', () => {
     id: 'schedule-1',
     vehicleId: 'TRUCK-1',
     assignedMechanicId: mechanic.sub,
-    status: MaintenanceStatus.PENDING,
+    status: MaintenanceStatus.UPCOMING,
     startDate: tomorrow,
     workOrderProgress: {},
   } as MaintenanceSchedule;

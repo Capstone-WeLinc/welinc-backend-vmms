@@ -500,6 +500,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     maintenanceClass?: 'REPAIR' | 'PREVENTIVE';
     progressState?: 'IN_PROGRESS' | 'SUBMITTED';
     progressItemsCompleted?: number;
+    manualTriggerReason?: string;
     overdueFromStatus?: MaintenanceStatus;
     partsCost?: number;
     laborCost?: number;
@@ -713,13 +714,15 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.MANUAL,
       progressState: 'IN_PROGRESS',
       progressItemsCompleted: 2,
+      manualTriggerReason:
+        'Driver reported hard starting and uneven idle during the morning vehicle check.',
       outsourcedProvider: 'Common Rail Fuel Injection Center',
     },
     {
       identity: 'wob-outsourced-body-and-paint-repair',
       vehiclePlate: 'WOB 2947',
       title: 'Body and Paint Repair',
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       priority: MaintenancePriority.MEDIUM,
       createdDaysAgo: 1,
       mechanicIndex: 3,
@@ -746,7 +749,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       identity: 'ndg-tire-rotation-upcoming',
       vehiclePlate: 'NDG 5821',
       title: 'Tire Rotation',
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       priority: MaintenancePriority.LOW,
       createdDaysAgo: 2,
       mechanicIndex: 2,
@@ -760,7 +763,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       identity: 'cak-brake-inspection-queued',
       vehiclePlate: 'CAK 9043',
       title: 'Brake Inspection',
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       priority: MaintenancePriority.HIGH,
       createdDaysAgo: 5,
       mechanicIndex: 1,
@@ -845,7 +848,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       identity: 'nre-brake-inspection-upcoming',
       vehiclePlate: 'NRE 471',
       title: 'Brake Inspection',
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       priority: MaintenancePriority.MEDIUM,
       createdDaysAgo: 1,
       mechanicIndex: 3,
@@ -869,12 +872,12 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     },
   ];
 
-  const additionalActiveWorkOrders: SeedScheduleFixture[] = [
+  const additionalWorkOrders: SeedScheduleFixture[] = [
     {
       identity: 'active-oil-change-ncx',
       vehiclePlate: 'NCX 3359',
       title: 'Oil Change',
-      status: MaintenanceStatus.IN_PROGRESS,
+      status: MaintenanceStatus.UPCOMING,
       priority: MaintenancePriority.MEDIUM,
       createdDaysAgo: 4,
       mechanicIndex: 5,
@@ -883,8 +886,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 5000,
       bufferDistanceKm: 500,
       dueOffsetKm: 1800,
-      progressState: 'IN_PROGRESS',
-      progressItemsCompleted: 2,
     },
     {
       identity: 'active-cooling-service-nfh',
@@ -913,13 +914,15 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.MANUAL,
       progressState: 'IN_PROGRESS',
       progressItemsCompleted: 2,
+      manualTriggerReason:
+        'Garage inspection found a diesel odor near the injector lines and intermittent rough idle.',
       outsourcedProvider: 'Common Rail Fuel Injection Center',
     },
     {
       identity: 'active-brake-inspection-nja',
       vehiclePlate: 'NJA 9468',
       title: 'Brake Inspection',
-      status: MaintenanceStatus.IN_PROGRESS,
+      status: MaintenanceStatus.UPCOMING,
       priority: MaintenancePriority.HIGH,
       createdDaysAgo: 6,
       mechanicIndex: 8,
@@ -928,8 +931,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 10000,
       bufferDistanceKm: 750,
       dueOffsetKm: 900,
-      progressState: 'IN_PROGRESS',
-      progressItemsCompleted: 3,
     },
     {
       identity: 'active-general-inspection-nkp',
@@ -950,7 +951,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       identity: 'active-tire-rotation-nhc',
       vehiclePlate: 'NHC 8820',
       title: 'Tire Rotation',
-      status: MaintenanceStatus.IN_PROGRESS,
+      status: MaintenanceStatus.UPCOMING,
       priority: MaintenancePriority.LOW,
       createdDaysAgo: 5,
       mechanicIndex: 10,
@@ -959,8 +960,6 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalKm: 8000,
       bufferDistanceKm: 500,
       dueOffsetKm: 1200,
-      progressState: 'IN_PROGRESS',
-      progressItemsCompleted: 2,
     },
     {
       identity: 'due-oil-change-ncl',
@@ -1051,10 +1050,12 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.MANUAL,
       progressState: 'IN_PROGRESS',
       progressItemsCompleted: 2,
+      manualTriggerReason:
+        'Driver reported cab-side panel damage and a loose lamp bracket after a loading-bay scrape.',
       outsourcedProvider: 'Fleetline Truck Body and Paint Shop',
     },
   ];
-  scheduleFixtures.push(...additionalActiveWorkOrders);
+  scheduleFixtures.push(...additionalWorkOrders);
 
   const vehiclesWithEngineTuneupHistory = new Set(
     scheduleFixtures
@@ -1199,7 +1200,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       identity: `upcoming-estimated-inspection:${truck.plateNumber}`,
       vehiclePlate: truck.plateNumber,
       title: 'General Inspection',
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       priority: MaintenancePriority.MEDIUM,
       createdDaysAgo: 1 + (index % 7),
       mechanicIndex: (index + 6) % mechanics.length,
@@ -1356,6 +1357,21 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
   };
   const inspectionObservation = (itemText: string) =>
     inspectionObservations[itemText] ?? `${itemText} checked; no service issue found.`;
+  const fixtureInspectionObservation = (
+    fixture: SeedScheduleFixture,
+    itemText: string,
+    index: number,
+  ) => {
+    const observation = inspectionObservation(itemText);
+    if (
+      fixture.triggerType !== MaintenanceTriggerType.MANUAL ||
+      index !== 0 ||
+      !fixture.manualTriggerReason
+    ) {
+      return observation;
+    }
+    return `Reported issue: ${fixture.manualTriggerReason} Initial check: ${observation}`;
+  };
   const maintenanceRemarksByTitle: Record<string, string> = {
     'Oil Change': 'Engine oil and filter replaced; level checked and no leaks found after warm-up.',
     'Brake Inspection': 'Brake pads, rotors, hydraulic lines, and pedal response inspected; service work verified.',
@@ -1511,7 +1527,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         note: part
           ? `Installed ${part.quantity} ${part.partsUsed}; fitment checked after installation.`
           : completed
-            ? inspectionObservation(item.text)
+            ? fixtureInspectionObservation(fixture, item.text, index)
             : '',
         ...(part
           ? {
@@ -1547,7 +1563,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
           inspectionItems: checklistItems.map((item, index) => {
             const completed =
               checklistComplete || index < (fixture.progressItemsCompleted ?? 0);
-            const note = inspectionObservation(item.text);
+            const note = fixtureInspectionObservation(fixture, item.text, index);
             return {
               id: item.id,
               label: item.text,
@@ -1688,7 +1704,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     );
   const fixturePendingKeys = new Set<string>();
   for (const schedule of maintenanceSchedulesData) {
-    if (schedule.status !== MaintenanceStatus.PENDING) continue;
+    if (schedule.status !== MaintenanceStatus.UPCOMING) continue;
     const key = pendingScheduleKey(schedule);
     if (fixturePendingKeys.has(key)) {
       throw new Error(
@@ -1699,7 +1715,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
   }
 
   const existingPending = await prisma.maintenanceSchedule.findMany({
-    where: { status: MaintenanceStatus.PENDING, deletedAt: null },
+    where: { status: MaintenanceStatus.UPCOMING, deletedAt: null },
     select: { id: true, vehicleId: true, title: true },
   });
   const pendingScheduleIdsByKey = new Map<string, Set<string>>();
@@ -1837,7 +1853,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         timeIntervalUnit: isTimeRecurring ? timeInterval.unit : null,
       }),
       title: completedSchedule.title,
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       approvalStatus: MaintenanceApprovalStatus.UNVERIFIED,
       assignedMechanic: completedSchedule.assignedMechanic,
       assignedMechanicId: completedSchedule.assignedMechanicId,
@@ -1881,7 +1897,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         workOrderNumber: nextWorkOrderNumber,
       },
     });
-    if (nextSchedule.status === MaintenanceStatus.PENDING) {
+    if (nextSchedule.status === MaintenanceStatus.UPCOMING) {
       registerPendingSchedule(nextSchedule);
       existingPendingIds.add(nextSchedule.id);
     }
@@ -1894,7 +1910,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const scheduleId = seedId(`schedule:${schedule.seedIdentity}`);
     const pendingKey = pendingScheduleKey(schedule);
     if (
-      schedule.status === MaintenanceStatus.PENDING &&
+      schedule.status === MaintenanceStatus.UPCOMING &&
       hasPendingScheduleConflict(pendingKey, scheduleId) &&
       !existingPendingIds.has(scheduleId)
     ) {
@@ -2009,7 +2025,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       },
     });
     createdMaintenanceSchedulesCount += 1;
-    if (createdSchedule.status === MaintenanceStatus.PENDING) {
+    if (createdSchedule.status === MaintenanceStatus.UPCOMING) {
       registerPendingSchedule(createdSchedule);
       existingPendingIds.add(createdSchedule.id);
     }

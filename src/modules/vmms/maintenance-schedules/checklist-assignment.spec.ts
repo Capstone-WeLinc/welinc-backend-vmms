@@ -23,7 +23,7 @@ describe('Schedule checklist assignment', () => {
       startDate: new Date('2099-01-01T00:00:00Z'),
       targetDueDate: new Date('2099-02-01T00:00:00Z'),
       id: 'schedule',
-      status: 'PENDING',
+      status: 'UPCOMING',
       assignedMechanicId: 'mechanic',
       createdAt: new Date(),
       updatedAt: new Date(),

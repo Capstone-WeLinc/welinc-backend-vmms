@@ -88,7 +88,7 @@ describe('Maintenance-log void and delete permissions', () => {
   it('denies Operations schedule deactivation and directs them to the cancellation request flow', async () => {
     prisma.maintenanceSchedule.findFirst.mockResolvedValue({
       id: 'schedule-1',
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       logNumber: null,
       workOrderProgress: {},
     });
@@ -101,7 +101,7 @@ describe('Maintenance-log void and delete permissions', () => {
   it('allows only active Admin to deactivate a non-log schedule', async () => {
     prisma.maintenanceSchedule.findFirst.mockResolvedValue({
       id: 'schedule-1',
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       logNumber: null,
       workOrderProgress: {},
     });
@@ -240,7 +240,7 @@ describe('Maintenance-log void and delete permissions', () => {
     ).rejects.toMatchObject({ status: 403 });
     prisma.maintenanceSchedule.findFirst.mockResolvedValue({
       id: 'schedule-1',
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       logNumber: null,
       vehicleId: 'ABC123',
       updatedAt: new Date(0),

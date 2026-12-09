@@ -34,7 +34,7 @@ describe('Admin-approved schedule cancellation requests', () => {
           workOrderNumber: 'WO-1',
           vehicleId: 'ABC123',
           title: 'Oil service',
-          status: 'PENDING',
+          status: 'UPCOMING',
           updatedAt: new Date(0),
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -62,7 +62,7 @@ describe('Admin-approved schedule cancellation requests', () => {
     service = new MaintenanceSchedulesService(prisma);
   });
 
-  it.each(['PENDING', 'DUE', 'OVERDUE'])(
+  it.each(['UPCOMING', 'DUE', 'OVERDUE'])(
     '%s schedule remains active until Admin approval',
     async (status) => {
       prisma.maintenanceSchedule.findFirst.mockResolvedValue({
@@ -168,7 +168,7 @@ describe('Admin-approved schedule cancellation requests', () => {
     expect(prisma.maintenanceSchedule.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'schedule',
-        status: { in: ['PENDING', 'DUE', 'OVERDUE'] },
+        status: { in: ['UPCOMING', 'DUE', 'OVERDUE'] },
         deletedAt: null,
       },
       data: { status: 'CANCELLED' },
@@ -223,7 +223,7 @@ describe('Admin-approved schedule cancellation requests', () => {
         reviewedById: 'admin',
       }),
     });
-    expect(result).toMatchObject({ status: 'PENDING' });
+    expect(result).toMatchObject({ status: 'UPCOMING' });
   });
 
   it('requires an Admin and a reason to reject a request', async () => {

@@ -25,7 +25,7 @@ describe('MaintenanceSchedulesService canonical response fields', () => {
         workOrderNumber: 'WO-1',
         vehicleId: 'ABC123',
         title: 'PM',
-        status: 'PENDING',
+        status: 'UPCOMING',
         priority: 'MEDIUM',
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
         targetDueDate: new Date('2099-12-31T00:00:00.000Z'),
@@ -48,7 +48,7 @@ describe('MaintenanceSchedulesService canonical response fields', () => {
 
     expect(result[0].targetDueDate).toBe('2099-12-31');
     expect(result[0].dueDate).toBe('2099-12-31');
-    expect(result[0].computedStatus).toBe('PENDING');
+    expect(result[0].computedStatus).toBe('UPCOMING');
   });
 
   it('preserves workflow status in computedStatus for closed/completed schedules', async () => {
@@ -93,7 +93,7 @@ describe('MaintenanceSchedulesService canonical response fields', () => {
         workOrderNumber: 'WO-3',
         vehicleId: 'ABC123',
         title: 'Odo PM',
-        status: 'PENDING',
+        status: 'UPCOMING',
         priority: 'MEDIUM',
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
         targetDueDate: null,
@@ -114,6 +114,6 @@ describe('MaintenanceSchedulesService canonical response fields', () => {
     const result = await service.findAll();
 
     expect(result[0].dueOdometer).toBe(15000);
-    expect(result[0].computedStatus).toBe('PENDING');
+    expect(result[0].computedStatus).toBe('UPCOMING');
   });
 });

@@ -357,7 +357,7 @@ export async function seedRelationalDemoData(
         actorName: operations.name,
         actorEmail: operations.email.toLowerCase(),
         reason: 'The inspection was cancelled after the vehicle was reassigned for an urgent repair.',
-        previousStatus: MaintenanceStatus.PENDING,
+        previousStatus: MaintenanceStatus.UPCOMING,
         reviewStatus: MaintenanceCancellationReviewStatus.APPROVED,
         reviewedById: admin.authUserId,
         reviewedByName: admin.name,

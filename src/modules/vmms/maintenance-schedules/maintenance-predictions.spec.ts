@@ -22,7 +22,7 @@ describe('MaintenancePredictionsService', () => {
             workOrderNumber: 'WO-20261124-0001',
             vehicleId: 'ABC123',
             title: 'Oil change',
-            status: 'PENDING',
+            status: 'UPCOMING',
             triggerType: 'ODOMETER',
             startingReferenceReadingKm: 800,
             odometerReading: null,

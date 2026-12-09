@@ -182,7 +182,7 @@ describe('maintenance vehicle status synchronization', () => {
   });
 
   it.each([
-    MaintenanceStatus.PENDING,
+    MaintenanceStatus.UPCOMING,
     MaintenanceStatus.DUE,
     MaintenanceStatus.OVERDUE,
   ])('%s does not change the vehicle status', async (status) => {
@@ -249,7 +249,7 @@ describe('maintenance vehicle status synchronization', () => {
       chiefMechanicId: 'chief-1',
       updatedAt: new Date(),
       startDate: new Date('2020-01-01T00:00:00.000Z'),
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       workOrderProgress: {},
       deletedAt: null,
       checklistTemplateId: null,
@@ -290,7 +290,7 @@ describe('maintenance vehicle status synchronization', () => {
       chiefMechanicId: 'chief-1',
       updatedAt: new Date(),
       startDate: new Date('2020-01-01T00:00:00.000Z'),
-      status: MaintenanceStatus.PENDING,
+      status: MaintenanceStatus.UPCOMING,
       workOrderProgress: {},
       deletedAt: null,
       checklistTemplateId: null,

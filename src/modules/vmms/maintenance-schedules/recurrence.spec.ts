@@ -100,7 +100,7 @@ describe('Next maintenance cycle after approval', () => {
     );
     expect(scheduleDue(next).dueDate).toBe('2026-02-28');
     expect(next).toMatchObject({
-      status: 'PENDING',
+      status: 'UPCOMING',
       previousScheduleId: completed.id,
       assignedMechanicId: 'mechanic',
       chiefMechanicId: 'chief',
@@ -180,7 +180,7 @@ describe('Next maintenance cycle after approval', () => {
       ).rejects.toThrow('positive odometer interval');
     },
   );
-  it.each(['PENDING', 'IN_PROGRESS', 'DONE', 'CANCELLED'])(
+  it.each(['UPCOMING', 'IN_PROGRESS', 'DONE', 'CANCELLED'])(
     'never recurs from %s',
     async (status) => {
       expect(await recur(service, tx, { status })).toBeNull();

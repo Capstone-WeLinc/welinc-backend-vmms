@@ -11,6 +11,23 @@ import { VehiclesService, type VehicleAuditActor } from '../../vehicles/vehicles
 
 type HandoffType = 'TRIP_ODOMETER' | 'UTILIZATION_SUMMARY' | 'PRE_TRIP_DEFECT';
 
+const PRE_TRIP_SEVERITY_BY_VERSION: Record<string, Record<string, 'HIGH' | 'CRITICAL'>> = {
+  'bms-pretrip-v1': {
+    TIRES_VISIBLE_CONDITION: 'CRITICAL',
+    WHEELS_VISIBLE_CONDITION: 'CRITICAL',
+    BRAKE_OPERATION_WARNING: 'CRITICAL',
+    STEERING_OPERATION_WARNING: 'CRITICAL',
+    VISIBLE_FLUID_LEAKS: 'CRITICAL',
+    FUEL_EXHAUST_WARNING: 'CRITICAL',
+    ENGINE_WARNING_OPERATION: 'HIGH',
+    COOLING_SYSTEM_WARNING: 'HIGH',
+    LIGHTS_HORN_ELECTRICAL: 'HIGH',
+    VISIBILITY_MIRRORS_WIPERS: 'HIGH',
+    CAB_RESTRAINTS_LOAD: 'HIGH',
+    SAFETY_EQUIPMENT_PRESENT: 'HIGH',
+  },
+};
+
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (value && typeof value === 'object') {
@@ -20,6 +37,26 @@ function canonical(value: unknown): string {
       .join(',')}}`;
   }
   return JSON.stringify(value);
+}
+
+function contentHash(payload: Record<string, unknown>): string {
+  const { eventId: _eventId, ...content } = payload;
+  return createHash('sha256').update(canonical(content)).digest('hex');
+}
+
+function isUtcInstant(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return false;
+  const parsed = new Date(value);
+  const expected = value.includes('.')
+    ? value.replace(/\.(\d{1,3})Z$/, (_, fraction: string) => `.${fraction.padEnd(3, '0')}Z`)
+    : value.replace(/Z$/, '.000Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString() === expected;
+}
+
+function validDateOnly(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
 @Injectable()
@@ -36,16 +73,40 @@ export class BmsOperationalHandoffsService {
     payload: Record<string, unknown>,
     summary?: { id: string; revision: number },
   ) {
+    if (type === 'TRIP_ODOMETER' && (!isUtcInstant(payload.completedAt) || typeof payload.tripId !== 'string' || !payload.tripId.trim())) {
+      throw new BadRequestException('Trip odometer evidence requires a trip ID and UTC completion timestamp.');
+    }
+    if (type === 'PRE_TRIP_DEFECT') {
+      const version = payload.checklistVersion;
+      const allowedCodes = typeof version === 'string' ? PRE_TRIP_SEVERITY_BY_VERSION[version] : undefined;
+      const failedItems = payload.failedItems;
+      if (
+        !isUtcInstant(payload.completedAt) ||
+        typeof payload.inspectionId !== 'string' || !payload.inspectionId.trim() ||
+        typeof payload.tripId !== 'string' || !payload.tripId.trim() ||
+        !allowedCodes || !Array.isArray(failedItems) || failedItems.length < 1 || failedItems.length > 100
+      ) throw new BadRequestException('Pre-trip evidence has an invalid inspection, checklist version, or completion timestamp.');
+      const seenCodes = new Set<string>();
+      for (const item of failedItems) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) throw new BadRequestException('Each failed item must be an object.');
+        const candidate = item as Record<string, unknown>;
+        const expectedSeverity = typeof candidate.itemCode === 'string' ? allowedCodes[candidate.itemCode] : undefined;
+        if (
+          !expectedSeverity || candidate.severity !== expectedSeverity || seenCodes.has(candidate.itemCode as string) ||
+          (candidate.note !== undefined && (typeof candidate.note !== 'string' || candidate.note.length > 500))
+        ) throw new BadRequestException('Pre-trip evidence contains an unknown, duplicate, or incorrectly classified failed item.');
+        seenCodes.add(candidate.itemCode as string);
+      }
+    }
     if (type === 'UTILIZATION_SUMMARY') {
       const start = payload.periodStart;
       const end = payload.periodEnd;
       if (
         typeof start !== 'string' ||
         typeof end !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(start) ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(end) ||
-        Number.isNaN(Date.parse(`${start}T00:00:00Z`)) ||
-        Number.isNaN(Date.parse(`${end}T00:00:00Z`)) ||
+        !validDateOnly(start) ||
+        !validDateOnly(end) ||
+        !isUtcInstant(payload.generatedAt) ||
         start > end
       )
         throw new BadRequestException('Utilization period must be valid YYYY-MM-DD dates in ascending order.');
@@ -53,6 +114,14 @@ export class BmsOperationalHandoffsService {
     const hash = createHash('sha256').update(canonical(payload)).digest('hex');
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`bms-handoff:event:${eventId.toLowerCase()}`}, 0))`;
+      const sourceRecordId = type === 'TRIP_ODOMETER'
+        ? String(payload.tripId)
+        : type === 'PRE_TRIP_DEFECT'
+          ? String(payload.inspectionId)
+          : undefined;
+      if (sourceRecordId) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`bms-handoff:source:${type}:${sourceRecordId}`}, 0))`;
+      }
       if (summary) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`bms-handoff:summary:${summary.id}`}, 0))`;
       }
@@ -70,6 +139,32 @@ export class BmsOperationalHandoffsService {
           code: 'EVENT_ID_REUSED',
           message: 'This event ID was already used with a different payload.',
         });
+      }
+
+      if (sourceRecordId) {
+        const sourceRows = await tx.$queryRaw<Array<{
+          id: string;
+          vehicle_id: string;
+          payload: Record<string, unknown>;
+          status: string;
+        }>>`
+          SELECT id, vehicle_id, payload, status
+          FROM bms_operational_handoffs
+          WHERE handoff_type = ${type}
+            AND payload->>${type === 'TRIP_ODOMETER' ? 'tripId' : 'inspectionId'} = ${sourceRecordId}
+          ORDER BY received_at ASC
+          LIMIT 1
+        `;
+        const priorSource = sourceRows[0];
+        if (priorSource) {
+          if (priorSource.vehicle_id === vmmsVehicleId && contentHash(priorSource.payload) === contentHash(payload)) {
+            return { accepted: true, duplicate: true, id: priorSource.id, status: priorSource.status };
+          }
+          throw new ConflictException({
+            code: 'SOURCE_RECORD_REUSED',
+            message: 'This BMS trip or inspection was already received with different content.',
+          });
+        }
       }
 
       const vehicle = await tx.vehicle.findFirst({

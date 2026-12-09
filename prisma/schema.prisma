@@ -92,7 +92,7 @@ enum AccountType {
 }
 
 enum MaintenanceStatus {
-  PENDING
+  UPCOMING
   DUE
   IN_PROGRESS
   DONE
@@ -264,6 +264,7 @@ model Vehicle {
   vrmsRepeatRepairAlerts       VrmsRepeatRepairAlert[]
   bmsAvailabilityEvents        BmsVehicleAvailabilityEvent[]
   bmsOperationalHandoffs       BmsOperationalHandoff[]
+  bmsMaintenanceHolds          BmsMaintenanceHold[]
   garage                       Garage?                       @relation(fields: [garageId], references: [id], onDelete: Restrict)
 
   @@index([deletedAt])
@@ -561,6 +562,52 @@ model BmsOperationalHandoff {
   @@map("bms_operational_handoffs")
 }
 
+model BmsMaintenanceHold {
+  id            String   @id @default(uuid()) @db.Uuid
+  holdRequestId String   @unique @map("hold_request_id") @db.Uuid
+  holdId        String?  @unique @map("hold_id") @db.Uuid
+  scheduleId    String   @map("schedule_id") @db.Uuid
+  vehicleId     String   @map("vehicle_id") @db.Uuid
+  startDate     DateTime @map("start_date") @db.Date
+  endDate       DateTime @map("end_date") @db.Date
+  status        String   @default("REQUESTED") @db.VarChar(24)
+  conflicts     Json     @default("[]") @db.JsonB
+  conflictHash  String?  @map("conflict_hash") @db.Char(64)
+  lastErrorCode String?  @map("last_error_code") @db.VarChar(80)
+  confirmedAt   DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  releasedAt    DateTime? @map("released_at") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  vehicle       Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  events        BmsMaintenanceEvent[]
+
+  @@index([scheduleId, createdAt])
+  @@index([status, updatedAt])
+  @@map("bms_maintenance_holds")
+}
+
+model BmsMaintenanceEvent {
+  id            String   @id @default(uuid()) @db.Uuid
+  eventId       String   @unique @map("event_id") @db.Uuid
+  scheduleId    String   @map("schedule_id") @db.Uuid
+  holdId        String?  @map("hold_id") @db.Uuid
+  eventVersion  Int      @map("event_version")
+  eventType     String   @map("event_type") @db.VarChar(24)
+  payload       Json     @db.JsonB
+  status        String   @default("PENDING") @db.VarChar(24)
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastAttemptAt DateTime? @map("last_attempt_at") @db.Timestamptz(6)
+  lastErrorCode String?  @map("last_error_code") @db.VarChar(80)
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  hold          BmsMaintenanceHold? @relation(fields: [holdId], references: [id], onDelete: SetNull)
+
+  @@unique([scheduleId, eventVersion])
+  @@index([status, nextAttemptAt, scheduleId, eventVersion])
+  @@map("bms_maintenance_events")
+}
+
 model FuelAnomalySetting {
   id               String   @id @default("default") @db.VarChar(40)
   thresholdPercent Decimal  @default(20) @map("threshold_percent") @db.Decimal(5, 2)
@@ -802,7 +849,7 @@ model MaintenanceSchedule {
   vehicleId                  String                    @db.VarChar(50)
   title                      String                    @db.VarChar(100)
   garageId                   String?                   @map("garage_id") @db.VarChar(50)
-  status                     MaintenanceStatus         @default(PENDING)
+  status                     MaintenanceStatus         @default(UPCOMING)
   priority                   MaintenancePriority       @default(MEDIUM)
   approvalStatus             MaintenanceApprovalStatus @default(UNVERIFIED) @map("approval_status")
   assignedMechanic           String                    @map("assigned_mechanic") @db.VarChar(100)
@@ -823,6 +870,7 @@ model MaintenanceSchedule {
   startReferenceDate         DateTime?                 @map("start_reference_date") @db.Timestamptz(6)
   startDate                  DateTime?                 @map("start_date") @db.Date
   targetDueDate              DateTime?                 @map("target_due_date") @db.Date
+  expectedReturnDate         DateTime?                 @map("expected_return_date") @db.Date
   previousScheduleId         String?                   @unique @map("previous_schedule_id") @db.Uuid
   workOrderProgress          Json?                     @map("work_order_progress")
   partsCost                  Decimal?                  @map("parts_cost") @db.Decimal(10, 2)

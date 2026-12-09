@@ -6,22 +6,26 @@ import {
   IsUUID,
   MaxLength,
   Min,
+  Matches,
 } from 'class-validator';
 
 export class CreateVehicleDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(20)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._-]+$/u)
   plateNumber!: string;
 
   @IsString()
   @IsNotEmpty()
   @MaxLength(80)
+  @Matches(/^[\p{L}\p{M} .’'&+\-]+$/u)
   make!: string;
 
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u)
   model!: string;
 
   @Type(() => Number)
@@ -32,11 +36,13 @@ export class CreateVehicleDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u)
   engineType!: string;
 
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u)
   truckSizeCategory!: string;
 
   @Type(() => Number)

@@ -195,7 +195,7 @@ describe('Maintenance schedule extensions', () => {
       assignedMechanicId: mechanic.sub,
       status: MaintenanceStatus.OVERDUE,
       workOrderProgress: {
-        overdueFromStatus: MaintenanceStatus.PENDING,
+        overdueFromStatus: MaintenanceStatus.UPCOMING,
       },
       targetDueDate: dueDate,
     });

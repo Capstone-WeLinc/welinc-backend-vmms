@@ -18,10 +18,24 @@ import {
   Min,
   Max,
   IsIn,
+  Matches,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateMaintenanceScheduleDto {
+  @IsOptional()
+  @IsUUID()
+  bmsScheduleId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  bmsHoldRequestId?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/i)
+  bmsConflictAcknowledgement?: string;
+
   @IsEnum(MaintenancePriority)
   @IsOptional()
   priority?: MaintenancePriority;
@@ -44,6 +58,10 @@ export class CreateMaintenanceScheduleDto {
   @IsString()
   @IsOptional()
   targetDueDate?: string;
+
+  @IsString()
+  @IsOptional()
+  expectedReturnDate?: string | null;
 
   @IsString()
   @IsNotEmpty()
@@ -134,6 +152,7 @@ export class CreateMaintenanceScheduleDto {
 
   @IsString()
   @IsOptional()
+  @Matches(/^\d*$/)
   odometerReading?: string;
 
   @IsEnum(MaintenanceTriggerType)
@@ -142,10 +161,12 @@ export class CreateMaintenanceScheduleDto {
 
   @IsString()
   @IsOptional()
+  @Matches(/^\d*$/)
   intervalKm?: string;
 
   @IsString()
   @IsOptional()
+  @Matches(/^\d*$/)
   bufferDistanceKm?: string;
 
   @IsBoolean()
@@ -154,6 +175,7 @@ export class CreateMaintenanceScheduleDto {
 
   @IsString()
   @IsOptional()
+  @Matches(/^\d*$/)
   startingReferenceReadingKm?: string;
 
   @IsEnum(MaintenanceIntervalType)

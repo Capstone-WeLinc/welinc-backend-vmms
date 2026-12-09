@@ -317,7 +317,7 @@ export function applyWorkOrderWorkflow(
       const startDateError = getWorkOrderStartDateError(schedule.startDate);
       if (startDateError) throw new BadRequestException(startDateError);
       if (
-        !['PENDING', 'DUE', 'OVERDUE'].includes(schedule.status) &&
+        !['UPCOMING', 'DUE', 'OVERDUE'].includes(schedule.status) &&
         !['Rejected', 'Returned', 'For Repair'].includes(
           String(prior.workflowStatus),
         )

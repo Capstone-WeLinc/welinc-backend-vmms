@@ -64,7 +64,7 @@ export function odometerScheduleStatus(
 ): MaintenanceStatus | null {
   if (
     schedule.triggerType !== 'ODOMETER' ||
-    (schedule.status !== MaintenanceStatus.PENDING &&
+    (schedule.status !== MaintenanceStatus.UPCOMING &&
       schedule.status !== MaintenanceStatus.DUE &&
       schedule.status !== MaintenanceStatus.OVERDUE)
   ) {
@@ -80,7 +80,7 @@ export function odometerScheduleStatus(
 
   const activationOdometer =
     dueOdometer - Math.max(0, schedule.bufferDistanceKm ?? 0);
-  if (currentOdometer < activationOdometer) return MaintenanceStatus.PENDING;
+  if (currentOdometer < activationOdometer) return MaintenanceStatus.UPCOMING;
   if (currentOdometer <= dueOdometer) return MaintenanceStatus.DUE;
   return MaintenanceStatus.OVERDUE;
 }
