@@ -45,6 +45,7 @@ describe('Schedule checklist assignment', () => {
           ]),
       },
       maintenanceSchedule: {
+        findUnique: jest.fn().mockImplementation(async () => previous),
         findUniqueOrThrow: jest.fn().mockImplementation(async () => previous),
         create: jest
           .fn()

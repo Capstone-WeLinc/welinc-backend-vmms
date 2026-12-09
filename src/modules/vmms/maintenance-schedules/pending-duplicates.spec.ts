@@ -50,6 +50,7 @@ describe('Pending schedule uniqueness', () => {
         ]),
       },
       maintenanceSchedule: {
+        findUnique: jest.fn().mockResolvedValue(previous),
         create: jest
           .fn()
           .mockImplementation(async ({ data }) => ({ ...previous, ...data })),

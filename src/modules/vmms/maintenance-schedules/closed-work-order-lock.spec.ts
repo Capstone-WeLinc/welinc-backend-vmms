@@ -31,6 +31,9 @@ describe('Completed and Cancelled maintenance-log locks', () => {
         id: 'schedule-1',
         vehicleId: 'ABC123',
         title: 'Sample maintenance',
+        startDate: new Date('2099-01-01T00:00:00Z'),
+        triggerType: 'ODOMETER',
+        expectedReturnDate: null,
         status,
         assignedMechanic: 'Mechanic One',
         assignedMechanicId: mechanic.sub,
@@ -41,6 +44,7 @@ describe('Completed and Cancelled maintenance-log locks', () => {
         },
       };
       prisma.maintenanceSchedule.findFirst.mockResolvedValue(schedule);
+      prisma.maintenanceSchedule.findUnique = jest.fn().mockResolvedValue(schedule);
       prisma.maintenanceSchedule.findUniqueOrThrow.mockResolvedValue(schedule);
 
       await expect(
