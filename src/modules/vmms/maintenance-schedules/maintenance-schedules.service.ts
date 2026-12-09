@@ -1577,6 +1577,7 @@ export class MaintenanceSchedulesService {
         return {
           id: request.id,
           scheduleId: request.scheduleId,
+          actorId: request.actorId,
           requestedDueDate: this.formatDateOnly(request.requestedDueDate),
           reason: request.reason,
           reviewStatus: request.reviewStatus,
@@ -1666,6 +1667,7 @@ export class MaintenanceSchedulesService {
         orderBy: { createdAt: 'desc' },
         select: {
           id: true,
+          actorId: true,
           actorName: true,
           requestedDueDate: true,
           reason: true,
@@ -1708,6 +1710,7 @@ export class MaintenanceSchedulesService {
       currentTargetDueDate: this.formatDateOnly(schedule.targetDueDate),
       requests: requests.map((request) => ({
         id: request.id,
+        actorId: request.actorId,
         actorName: request.actorName,
         requestedDueDate: this.formatDateOnly(request.requestedDueDate),
         reason: request.reason,
@@ -1736,6 +1739,93 @@ export class MaintenanceSchedulesService {
         changedAt: event.changedAt.toISOString(),
       })),
     };
+  }
+
+  async cancelExtensionRequest(
+    id: string,
+    requestId: string,
+    actor: ScheduleActor,
+  ) {
+    if (!actor.name?.trim() || !actor.email?.trim()) {
+      throw new ForbiddenException(
+        'An authenticated Mechanic identity is required.',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const schedule = await tx.maintenanceSchedule.findFirst({
+        where: { id, deletedAt: null },
+        select: { id: true, assignedMechanicId: true, targetDueDate: true },
+      });
+      if (!schedule) throw new NotFoundException('Work order not found.');
+      if (schedule.assignedMechanicId !== actor.sub) {
+        throw new ForbiddenException(
+          'Only the assigned mechanic can cancel an extension request.',
+        );
+      }
+
+      const request = await tx.maintenanceScheduleExtension.findFirst({
+        where: { id: requestId, scheduleId: id },
+      });
+      if (!request) throw new NotFoundException('Extension request not found.');
+      if (request.actorId !== actor.sub) {
+        throw new ForbiddenException(
+          'Only the request creator can cancel this extension request.',
+        );
+      }
+      if (request.reviewStatus !== MaintenanceScheduleExtensionReviewStatus.PENDING) {
+        throw new ConflictException(
+          'Only a pending extension request can be cancelled.',
+        );
+      }
+
+      const cancelledAt = new Date();
+      const update = await tx.maintenanceScheduleExtension.updateMany({
+        where: {
+          id: requestId,
+          scheduleId: id,
+          actorId: actor.sub,
+          reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
+        },
+        data: {
+          reviewStatus: MaintenanceScheduleExtensionReviewStatus.CANCELLED,
+          reviewedAt: cancelledAt,
+        },
+      });
+      if (update.count !== 1) {
+        throw new ConflictException(
+          'This extension request has already been reviewed or cancelled.',
+        );
+      }
+
+      await tx.maintenanceScheduleExtensionAudit.create({
+        data: {
+          scheduleId: id,
+          extensionId: requestId,
+          eventType: MaintenanceScheduleExtensionAuditEventType.CANCELLED,
+          actorId: actor.sub,
+          actorName: actor.name.trim(),
+          actorEmail: actor.email.trim(),
+          previousDueDate: schedule.targetDueDate,
+          requestedDueDate: request.requestedDueDate,
+          reason: request.reason,
+          recordedAt: cancelledAt,
+        },
+      });
+
+      return {
+        id: request.id,
+        actorId: request.actorId,
+        actorName: request.actorName,
+        requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+        reason: request.reason,
+        reviewStatus: MaintenanceScheduleExtensionReviewStatus.CANCELLED,
+        reviewedByName: null,
+        reviewReason: null,
+        requestedAt: request.createdAt.toISOString(),
+        reviewedAt: cancelledAt.toISOString(),
+      };
+    });
   }
 
   async reviewExtensionRequest(
