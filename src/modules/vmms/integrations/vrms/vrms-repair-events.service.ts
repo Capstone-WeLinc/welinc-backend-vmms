@@ -340,7 +340,7 @@ export class VrmsRepairEventsService {
                 if (chief && !chief.temporaryRoles.includes('CHIEF_MECHANIC')) {
                   await tx.notification.createMany({
                     data: [{
-                      userId: schedule.chiefMechanicId,
+                      userId: chief.authUserId,
                       title: 'VRMS repair completed; final inspection needed',
                       message: `${repairTicketNumber} is complete. ${schedule.workOrderNumber} needs a fresh VMMS inspection before it can be completed.`,
                       type: 'info',
@@ -348,7 +348,7 @@ export class VrmsRepairEventsService {
                       eventCode: 'VRMS_REPAIR_COMPLETED_REVIEW',
                       actionType: 'MAINTENANCE_SCHEDULE',
                       actionTargetId: schedule.id,
-                      dedupeKey: `vrms-repair-completed:${eventId}:${schedule.chiefMechanicId}`,
+                      dedupeKey: `vrms-repair-completed:${eventId}:${chief.authUserId}`,
                     }],
                     skipDuplicates: true,
                   });
@@ -835,7 +835,7 @@ export class VrmsRepairEventsService {
           if (schedule && chief && !chief.temporaryRoles.includes('CHIEF_MECHANIC')) {
             await tx.notification.createMany({
               data: [{
-                userId: chiefId,
+                userId: chief.authUserId,
                 title: 'VRMS repair referral accepted',
                 message: `${referral.workOrderNumber ?? schedule.workOrderNumber} was linked to repair ticket ${repairTicketNumber}.`,
                 type: 'info',
@@ -843,7 +843,7 @@ export class VrmsRepairEventsService {
                 eventCode: 'VRMS_REFERRAL_ACCEPTED',
                 actionType: 'MAINTENANCE_SCHEDULE',
                 actionTargetId: schedule.id,
-                dedupeKey: `vrms-referral-accepted:${referral.id}:${chiefId}`,
+                dedupeKey: `vrms-referral-accepted:${referral.id}:${chief.authUserId}`,
               }],
               skipDuplicates: true,
             });
