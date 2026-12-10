@@ -6,6 +6,8 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import {
   AccountType,
@@ -1128,7 +1130,6 @@ export class MaintenanceSchedulesService {
     startDate: Date;
     expectedReturnDate: Date | null;
     requestId?: string;
-    conflictAcknowledgement?: string;
   }) {
     if (!this.bmsMaintenance) return null;
     const vehicle = await this.prisma.vehicle.findFirst({
@@ -1152,13 +1153,22 @@ export class MaintenanceSchedulesService {
     )!;
     const startDate = holdDate;
     const endDate = holdDate;
-    const preview = await this.bmsMaintenance.preview(
-      vehicle.id,
-      startDate,
-      endDate,
-    );
-    const { hold, conflicts, conflictHash } =
-      await this.bmsMaintenance.requestHold(
+    try {
+      await this.bmsMaintenance.preview(
+        vehicle.id,
+        startDate,
+        endDate,
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        'BMS booking preview is unavailable.',
+      );
+    }
+    let result: Awaited<
+      ReturnType<BmsMaintenanceHoldsService['requestHold']>
+    >;
+    try {
+      result = await this.bmsMaintenance.requestHold(
         {
           scheduleId: input.scheduleId,
           vehicleId: vehicle.id,
@@ -1168,24 +1178,38 @@ export class MaintenanceSchedulesService {
         },
         input.requestId,
       );
-    if (conflicts.length && input.conflictAcknowledgement !== conflictHash) {
-      throw new ConflictException({
-        code: 'BMS_CONFLICT_REVIEW_REQUIRED',
-        message:
-          'Review the BMS bookings affected by this maintenance window, then confirm to continue.',
-        bmsScheduleId: input.scheduleId,
-        bmsHoldRequestId: hold.holdRequestId,
-        bmsConflictAcknowledgement: conflictHash,
-        conflicts,
-        preview,
-      });
+    } catch (error) {
+      if (this.isBlockingBmsMaintenanceConflict(error)) throw error;
+      if (
+        error instanceof ConflictException ||
+        error instanceof ForbiddenException ||
+        error instanceof UnauthorizedException ||
+        error instanceof ServiceUnavailableException
+      ) {
+        throw new ServiceUnavailableException(
+          'BMS could not confirm the maintenance hold; the schedule can be saved with BMS confirmation pending.',
+        );
+      }
+      throw error;
     }
+    const { hold, conflicts } = result;
     return {
       holdRecordId: hold.id,
       holdId: hold.holdId!,
       conflicts,
-      conflictHash,
     };
+  }
+
+  private isBlockingBmsMaintenanceConflict(error: unknown) {
+    if (!(error instanceof ConflictException)) return false;
+    const response = error.getResponse();
+    if (!response || typeof response !== 'object' || !('code' in response))
+      return false;
+    const code = String(response.code).toUpperCase();
+    return (
+      code === 'MAINTENANCE_CONFLICT' ||
+      code === 'BMS_MAINTENANCE_CONFLICT'
+    );
   }
 
   async create(data: CreateMaintenanceScheduleDto, actor?: ScheduleActor) {
@@ -1240,14 +1264,25 @@ export class MaintenanceSchedulesService {
     );
 
     const scheduleId = data.bmsScheduleId ?? randomUUID();
-    const bmsHold = await this.prepareBmsMaintenanceHold({
-      scheduleId,
-      vehiclePlate: data.vehicleId,
-      startDate,
-      expectedReturnDate: expectedReturn,
-      requestId: data.bmsHoldRequestId,
-      conflictAcknowledgement: data.bmsConflictAcknowledgement,
-    });
+    const bmsHoldRequestId = data.bmsHoldRequestId ?? randomUUID();
+    let bmsHold: Awaited<
+      ReturnType<MaintenanceSchedulesService['prepareBmsMaintenanceHold']>
+    > = null;
+    let deferBmsHold = false;
+    if (this.bmsMaintenance) {
+      try {
+        bmsHold = await this.prepareBmsMaintenanceHold({
+          scheduleId,
+          vehiclePlate: data.vehicleId,
+          startDate,
+          expectedReturnDate: expectedReturn,
+          requestId: bmsHoldRequestId,
+        });
+      } catch (error) {
+        if (!(error instanceof ServiceUnavailableException)) throw error;
+        deferBmsHold = true;
+      }
+    }
     let schedule: Awaited<
       ReturnType<typeof this.prisma.maintenanceSchedule.create>
     >;
@@ -1297,6 +1332,18 @@ export class MaintenanceSchedulesService {
         });
         if (bmsHold)
           await this.bmsMaintenance!.queueConfirm(tx, bmsHold.holdId, created);
+        else if (deferBmsHold) {
+          const holdDate = this.formatDateOnly(expectedReturn ?? startDate)!;
+          await this.bmsMaintenance!.queueAcquireHold(tx, {
+            scheduleId: created.id,
+            vehicleId: selectedVehicle.id,
+            vehiclePlate: selectedVehicle.plateNumber,
+            startDate: holdDate,
+            endDate: holdDate,
+            requestId: bmsHoldRequestId,
+            workOrderNumber: created.workOrderNumber,
+          });
+        }
         return created;
       });
     } catch (error) {
@@ -1365,6 +1412,8 @@ export class MaintenanceSchedulesService {
       totalCost: costs.totalCost,
       bmsMaintenance: bmsHold
         ? { status: 'CONFIRMATION_QUEUED', conflicts: bmsHold.conflicts }
+        : deferBmsHold
+          ? { status: 'AWAITING_BMS_CONFIRMATION', conflicts: [] }
         : { status: 'NOT_CONNECTED' },
     };
   }
@@ -1424,6 +1473,7 @@ export class MaintenanceSchedulesService {
           );
     const proposedVehiclePlate =
       data.vehicleId?.trim().toUpperCase() || beforeUpdate.vehicleId;
+    const bmsHoldRequestId = data.bmsHoldRequestId ?? randomUUID();
     const bmsWindowChanged =
       proposedVehiclePlate !== beforeUpdate.vehicleId.trim().toUpperCase() ||
       this.formatDateOnly(proposedStartDate) !==
@@ -1433,15 +1483,20 @@ export class MaintenanceSchedulesService {
     let bmsHold: Awaited<
       ReturnType<MaintenanceSchedulesService['prepareBmsMaintenanceHold']>
     > = null;
+    let deferBmsHold = false;
     if (bmsWindowChanged) {
-      bmsHold = await this.prepareBmsMaintenanceHold({
-        scheduleId: beforeUpdate.id,
-        vehiclePlate: proposedVehiclePlate,
-        startDate: proposedStartDate,
-        expectedReturnDate: proposedReturnDate,
-        requestId: data.bmsHoldRequestId,
-        conflictAcknowledgement: data.bmsConflictAcknowledgement,
-      });
+      try {
+        bmsHold = await this.prepareBmsMaintenanceHold({
+          scheduleId: beforeUpdate.id,
+          vehiclePlate: proposedVehiclePlate,
+          startDate: proposedStartDate,
+          expectedReturnDate: proposedReturnDate,
+          requestId: bmsHoldRequestId,
+        });
+      } catch (error) {
+        if (!(error instanceof ServiceUnavailableException)) throw error;
+        deferBmsHold = true;
+      }
     }
     const workOrderProgress = this.normalizeWorkOrderProgress(
       data.workOrderProgress ?? data.work_order_progress,
@@ -1602,6 +1657,32 @@ export class MaintenanceSchedulesService {
         });
         if (bmsHold)
           await this.bmsMaintenance!.queueConfirm(tx, bmsHold.holdId, updated);
+        else if (deferBmsHold && this.bmsMaintenance) {
+          const selectedVehicle = await tx.vehicle.findFirst({
+            where: {
+              plateNumber: updated.vehicleId.trim().toUpperCase(),
+              isActive: true,
+              deletedAt: null,
+            },
+            select: { id: true, plateNumber: true },
+          });
+          if (!selectedVehicle)
+            throw new NotFoundException(
+              'Active VMMS vehicle not found for BMS maintenance scheduling.',
+            );
+          const holdDate = this.formatDateOnly(
+            proposedReturnDate ?? proposedStartDate,
+          )!;
+          await this.bmsMaintenance.queueAcquireHold(tx, {
+            scheduleId: updated.id,
+            vehicleId: selectedVehicle.id,
+            vehiclePlate: selectedVehicle.plateNumber,
+            startDate: holdDate,
+            endDate: holdDate,
+            requestId: bmsHoldRequestId,
+            workOrderNumber: updated.workOrderNumber,
+          });
+        }
 
         const datesChanged =
           this.formatDateOnly(previous.startDate) !==
@@ -1707,6 +1788,8 @@ export class MaintenanceSchedulesService {
       totalCost: costs.totalCost,
       bmsMaintenance: bmsHold
         ? { status: 'CONFIRMATION_QUEUED', conflicts: bmsHold.conflicts }
+        : deferBmsHold
+          ? { status: 'AWAITING_BMS_CONFIRMATION', conflicts: [] }
         : { status: 'UNCHANGED' },
     };
   }
