@@ -50,8 +50,10 @@ function hasUsablePredictionHistory(
     history.invalid ||
     currentOdometer == null ||
     history.points.length < MIN_HISTORY_READINGS ||
-    daysBetween(history.points[0].date, history.points[history.points.length - 1].date) <
-      MIN_HISTORY_SPAN_DAYS ||
+    daysBetween(
+      history.points[0].date,
+      history.points[history.points.length - 1].date,
+    ) < MIN_HISTORY_SPAN_DAYS ||
     history.points[history.points.length - 1].odometer !== currentOdometer
   ) {
     return false;
@@ -170,18 +172,15 @@ export class MaintenancePredictionsService {
     );
     if (invalid) return null;
 
-    return predictionForDueOdometer(
-      dueOdometer,
-      vehicle.odometer,
-      points,
-      now,
-    );
+    return predictionForDueOdometer(dueOdometer, vehicle.odometer, points, now);
   }
 
-  private readingHistory(auditRows: Array<{
-    newValue: string | null;
-    createdAt: Date;
-  }>) {
+  private readingHistory(
+    auditRows: Array<{
+      newValue: string | null;
+      createdAt: Date;
+    }>,
+  ) {
     const points = new Map<string, ReadingPoint>();
     let invalid = false;
     for (const row of [...auditRows].sort(
@@ -198,7 +197,10 @@ export class MaintenancePredictionsService {
       if (previousPoint && odometer < previousPoint.odometer) invalid = true;
       points.set(date, { date, odometer });
     }
-    return { points: [...points.values()].sort((a, b) => a.date.localeCompare(b.date)), invalid };
+    return {
+      points: [...points.values()].sort((a, b) => a.date.localeCompare(b.date)),
+      invalid,
+    };
   }
 
   private async loadOdometerHistory(
@@ -228,10 +230,13 @@ export class MaintenancePredictionsService {
       }),
     ]);
 
-    const auditRowsByVehicle = new Map<string, Array<{
-      newValue: string | null;
-      createdAt: Date;
-    }>>();
+    const auditRowsByVehicle = new Map<
+      string,
+      Array<{
+        newValue: string | null;
+        createdAt: Date;
+      }>
+    >();
     const auditDatesByVehicle = new Map<string, Set<string>>();
     for (const row of auditRows) {
       const rows = auditRowsByVehicle.get(row.vehicleId) ?? [];
@@ -242,29 +247,38 @@ export class MaintenancePredictionsService {
       auditDatesByVehicle.set(row.vehicleId, dates);
     }
 
-    const fuelRowsByVehicle = new Map<string, Array<{
-      newValue: string;
-      createdAt: Date;
-    }>>();
+    const fuelRowsByVehicle = new Map<
+      string,
+      Array<{
+        newValue: string;
+        createdAt: Date;
+      }>
+    >();
     for (const row of fuelRows) {
       const rows = fuelRowsByVehicle.get(row.vehicleId) ?? [];
       rows.push({ newValue: String(row.odometer), createdAt: row.entryDate });
       fuelRowsByVehicle.set(row.vehicleId, rows);
     }
 
-    const rowsByVehicle = new Map<string, Array<{
-      newValue: string | null;
-      createdAt: Date;
-    }>>();
+    const rowsByVehicle = new Map<
+      string,
+      Array<{
+        newValue: string | null;
+        createdAt: Date;
+      }>
+    >();
     for (const vehicleId of vehicleIds) {
       const auditHistory = auditRowsByVehicle.get(vehicleId) ?? [];
       const fuelHistory = fuelRowsByVehicle.get(vehicleId) ?? [];
-      const auditDates = auditDatesByVehicle.get(vehicleId) ?? new Set<string>();
+      const auditDates =
+        auditDatesByVehicle.get(vehicleId) ?? new Set<string>();
       // Prefer the master odometer audit when both sources record a reading
       // on the same local date; otherwise fuel readings add real history.
       const combinedHistory = [
         ...auditHistory,
-        ...fuelHistory.filter((row) => !auditDates.has(manilaDate(row.createdAt))),
+        ...fuelHistory.filter(
+          (row) => !auditDates.has(manilaDate(row.createdAt)),
+        ),
       ];
       const currentOdometer = currentOdometerByVehicleId.get(vehicleId);
       const combinedReadings = this.readingHistory(combinedHistory);

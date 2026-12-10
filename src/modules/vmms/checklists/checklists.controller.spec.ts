@@ -99,22 +99,22 @@ describe('checklist HTTP permissions', () => {
     });
   });
 
-  describe.each([
-    UserRole.CHIEF_MECHANIC,
-    UserRole.MECHANIC,
-  ])('%s writes', (role) => {
-    it.each(writes)(
-      'denies %s %s without modifying templates',
-      async (method, path) => {
-        await request(app.getHttpServer())
-          [method](path)
-          .set('Authorization', `Bearer ${token([vmmsRole(role)])}`)
-          .send({ type: 'PMS', items: [] })
-          .expect(403);
-        expectNoServiceCalls();
-      },
-    );
-  });
+  describe.each([UserRole.CHIEF_MECHANIC, UserRole.MECHANIC])(
+    '%s writes',
+    (role) => {
+      it.each(writes)(
+        'denies %s %s without modifying templates',
+        async (method, path) => {
+          await request(app.getHttpServer())
+            [method](path)
+            .set('Authorization', `Bearer ${token([vmmsRole(role)])}`)
+            .send({ type: 'PMS', items: [] })
+            .expect(403);
+          expectNoServiceCalls();
+        },
+      );
+    },
+  );
 
   describe.each([
     UserRole.ADMIN,

@@ -1,4 +1,8 @@
-import { INestApplication, UnauthorizedException, ValidationPipe } from '@nestjs/common';
+import {
+  INestApplication,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { SystemType, UserRole } from '@prisma/client';
@@ -26,7 +30,8 @@ describe('VmmsConfigController outsourced providers', () => {
       .overrideGuard(JwtAuthGuard)
       .useValue({
         canActivate: (ctx: any) => {
-          const auth = ctx.switchToHttp().getRequest().headers.authorization ?? '';
+          const auth =
+            ctx.switchToHttp().getRequest().headers.authorization ?? '';
           if (!auth.startsWith('Bearer ')) throw new UnauthorizedException();
           ctx.switchToHttp().getRequest().user = jwt.verify(auth.slice(7));
           return true;
@@ -76,7 +81,9 @@ describe('VmmsConfigController outsourced providers', () => {
       .expect(400);
 
     await request(app.getHttpServer())
-      .patch('/config/outsourced-providers/00000000-0000-4000-8000-000000000001')
+      .patch(
+        '/config/outsourced-providers/00000000-0000-4000-8000-000000000001',
+      )
       .set('Authorization', `Bearer ${token(UserRole.OPERATIONS)}`)
       .send({ isActive: 'yes' })
       .expect(400);

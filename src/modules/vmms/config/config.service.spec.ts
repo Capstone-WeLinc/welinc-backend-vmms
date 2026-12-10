@@ -192,7 +192,11 @@ describe('VmmsConfigService outsourced providers', () => {
 
     await expect(
       service.deleteOutsourcedProvider(provider.id),
-    ).resolves.toEqual({ id: provider.id, name: provider.name, isActive: false });
+    ).resolves.toEqual({
+      id: provider.id,
+      name: provider.name,
+      isActive: false,
+    });
     expect(prisma.maintenanceSchedule.count).not.toHaveBeenCalled();
     expect(prisma.outsourcedProvider.update).not.toHaveBeenCalled();
   });

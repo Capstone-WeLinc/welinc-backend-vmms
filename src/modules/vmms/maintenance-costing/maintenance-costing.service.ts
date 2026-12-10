@@ -613,7 +613,12 @@ export class MaintenanceCostingService {
 
     const summary = workbook.addWorksheet('Cost Summary');
     summary.addRow(['Maintenance Costing Summary']);
-    summary.addRow(['Period', dashboard.period.from, 'to', dashboard.period.to]);
+    summary.addRow([
+      'Period',
+      dashboard.period.from,
+      'to',
+      dashboard.period.to,
+    ]);
     summary.addRow(['Generated', manilaTimestamp(generatedAt)]);
     summary.addRow([
       'Garage attribution',
@@ -651,8 +656,9 @@ export class MaintenanceCostingService {
       ]);
     }
     const summaryTotal =
-      Math.round(trucks.reduce((sum, truck) => sum + truck.totalCost, 0) * 100) /
-      100;
+      Math.round(
+        trucks.reduce((sum, truck) => sum + truck.totalCost, 0) * 100,
+      ) / 100;
     summary.addRow([]);
     summary.addRow([
       'Total',
@@ -672,7 +678,12 @@ export class MaintenanceCostingService {
 
     const details = workbook.addWorksheet('Completed Work');
     details.addRow(['Maintenance Costing — Completed Work']);
-    details.addRow(['Period', dashboard.period.from, 'to', dashboard.period.to]);
+    details.addRow([
+      'Period',
+      dashboard.period.from,
+      'to',
+      dashboard.period.to,
+    ]);
     details.addRow(['Generated', manilaTimestamp(generatedAt)]);
     details.addRow([
       'Garage attribution',
@@ -700,9 +711,7 @@ export class MaintenanceCostingService {
           truck.model,
           truck.garageName ?? 'Unclassified',
           record.workOrderNumber,
-          record.completedAt
-            ? manilaDateString(record.completedAt)
-            : '',
+          record.completedAt ? manilaDateString(record.completedAt) : '',
           record.type?.trim() || 'Unclassified',
           record.mechanicName,
           record.partsCost ?? '',
@@ -724,9 +733,7 @@ export class MaintenanceCostingService {
       'XLSX',
       dashboard.period.from,
       dashboard.period.to,
-      trucks.length === 1 && selectedTruckId
-        ? trucks[0].vehicleId
-        : undefined,
+      trucks.length === 1 && selectedTruckId ? trucks[0].vehicleId : undefined,
       actor,
       trucks.length === 1 && selectedTruckId
         ? trucks[0].plateNumber
@@ -747,9 +754,7 @@ export class MaintenanceCostingService {
       'PDF',
       dashboard.period.from,
       dashboard.period.to,
-      trucks.length === 1 && selectedTruckId
-        ? trucks[0].vehicleId
-        : undefined,
+      trucks.length === 1 && selectedTruckId ? trucks[0].vehicleId : undefined,
       actor,
       trucks.length === 1 && selectedTruckId
         ? trucks[0].plateNumber

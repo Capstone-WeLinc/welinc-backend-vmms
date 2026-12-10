@@ -15,10 +15,10 @@ import { ServiceRoute } from '../../../auth/verify/guards';
 function isOverdueInProgress(progress: unknown) {
   return Boolean(
     progress &&
-      typeof progress === 'object' &&
-      !Array.isArray(progress) &&
-      (progress as Record<string, unknown>).overdueFromStatus ===
-        MaintenanceStatus.IN_PROGRESS,
+    typeof progress === 'object' &&
+    !Array.isArray(progress) &&
+    (progress as Record<string, unknown>).overdueFromStatus ===
+      MaintenanceStatus.IN_PROGRESS,
   );
 }
 

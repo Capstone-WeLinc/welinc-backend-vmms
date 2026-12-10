@@ -149,7 +149,8 @@ export class MaintenanceSchedulesController {
   @Roles(UserRole.ADMIN)
   @Get('extensions/pending')
   async pendingExtensions(
-    @Query('cursor', new ParseUUIDPipe({ optional: true })) cursor: string | undefined,
+    @Query('cursor', new ParseUUIDPipe({ optional: true }))
+    cursor: string | undefined,
     @Req() req: { user: ScheduleActor },
   ) {
     return this.maintenanceSchedulesService.findPendingExtensionRequests(

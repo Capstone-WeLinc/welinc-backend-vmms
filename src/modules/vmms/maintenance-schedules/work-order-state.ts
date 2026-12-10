@@ -53,7 +53,7 @@ export function normalizeChecklistProgressIds(
   const oldToCanonicalId = new Map<string, string>();
   const normalizeRows = (value: unknown) =>
     Array.isArray(value)
-      ? value.map((rawItem) => {
+      ? (value as unknown[]).map((rawItem: unknown) => {
           if (!isRecord(rawItem)) return rawItem;
           const item = resolve(
             rawItem.id,
@@ -80,7 +80,7 @@ export function normalizeChecklistProgressIds(
       partDetails[canonicalId] =
         isRecord(partDetails[canonicalId]) && isRecord(value)
           ? {
-              ...(partDetails[canonicalId] as Record<string, unknown>),
+              ...partDetails[canonicalId],
               ...value,
             }
           : value;

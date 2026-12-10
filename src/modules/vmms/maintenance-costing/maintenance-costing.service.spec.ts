@@ -241,6 +241,12 @@ describe('MaintenanceCostingService', () => {
       120,
     );
     expect(workbook.getWorksheet('Cost Summary')?.getCell('G7').value).toBe(
+      100,
+    );
+    expect(workbook.getWorksheet('Cost Summary')?.getCell('H7').value).toBe(
+      'Fleet default',
+    );
+    expect(workbook.getWorksheet('Cost Summary')?.getCell('I7').value).toBe(
       'Yes',
     );
     expect(workbook.getWorksheet('Cost Summary')?.getCell('A8').value).toBe(

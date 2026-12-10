@@ -70,14 +70,11 @@ const isoDate = (value: unknown): value is string => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
     return false;
   const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(date.getTime()) &&
-    date.toISOString().slice(0, 10) === value;
+  return (
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
 };
-function fuelDateRangeWhere(
-  from?: string,
-  to?: string,
-  requireBoth = false,
-) {
+function fuelDateRangeWhere(from?: string, to?: string, requireBoth = false) {
   if (requireBoth && Boolean(from) !== Boolean(to)) {
     throw new BadRequestException('Provide both from and to dates.');
   }
@@ -182,9 +179,7 @@ function normalizeImportDraftRows(rawRows: unknown[]): Prisma.InputJsonValue[] {
           .map((message) => message.slice(0, 500))
       : [];
     const status =
-      row.status === 'SAVED' || row.status === 'ERROR'
-        ? row.status
-        : 'READY';
+      row.status === 'SAVED' || row.status === 'ERROR' ? row.status : 'READY';
     return {
       key: importText(row.key).slice(0, 200) || `row-${index + 1}`,
       sheetName: importText(row.sheetName).slice(0, 100),
@@ -203,8 +198,7 @@ function normalizeImportDraftRows(rawRows: unknown[]): Prisma.InputJsonValue[] {
       vehicleId: importText(row.vehicleId).slice(0, 36) || null,
       stationId: importText(row.stationId).slice(0, 36),
       filledBy: importText(row.filledBy).slice(0, 100),
-      isFullTank:
-        typeof row.isFullTank === 'boolean' ? row.isFullTank : null,
+      isFullTank: typeof row.isFullTank === 'boolean' ? row.isFullTank : null,
       errors,
       status,
     };
@@ -625,7 +619,10 @@ export class FuelService {
       select: { id: true, plateNumber: true, odometer: true },
     });
     const byPlate = new Map(
-      vehicles.map((vehicle) => [normalizedPlate(vehicle.plateNumber), vehicle]),
+      vehicles.map((vehicle) => [
+        normalizedPlate(vehicle.plateNumber),
+        vehicle,
+      ]),
     );
     const rows = parsedRows.map((row) => {
       const vehicle = byPlate.get(normalizedPlate(row.plateNumber));
@@ -645,7 +642,9 @@ export class FuelService {
       if (!row.errors.includes(message)) row.errors.push(message);
       row.status = 'ERROR';
     };
-    const vehicleById = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]));
+    const vehicleById = new Map(
+      vehicles.map((vehicle) => [vehicle.id, vehicle]),
+    );
     const duplicateCandidates = new Map<string, (typeof rows)[number][]>();
     for (const row of rows) {
       if (
@@ -678,9 +677,9 @@ export class FuelService {
         );
     }
 
-    const vehicleIds = [...new Set(rows.flatMap((row) =>
-      row.vehicleId ? [row.vehicleId] : [],
-    ))];
+    const vehicleIds = [
+      ...new Set(rows.flatMap((row) => (row.vehicleId ? [row.vehicleId] : []))),
+    ];
     const history = vehicleIds.length
       ? await this.prisma.fuelFillUp.findMany({
           where: { vehicleId: { in: vehicleIds }, isVoided: false },
@@ -707,8 +706,10 @@ export class FuelService {
       const vehicle = vehicleById.get(row.vehicleId);
       if (!vehicle) continue;
       if (row.date === currentFuelDate()) {
-        const latestOdometer = (odometerPoints.get(row.vehicleId) ?? [])
-          .reduce((latest, point) => Math.max(latest, point.odometer), 0);
+        const latestOdometer = (odometerPoints.get(row.vehicleId) ?? []).reduce(
+          (latest, point) => Math.max(latest, point.odometer),
+          0,
+        );
         if (row.odometer < Math.max(vehicle.odometer, latestOdometer))
           addPreviewError(
             row,
@@ -720,11 +721,16 @@ export class FuelService {
       odometerPoints.set(row.vehicleId, points);
     }
     for (const points of odometerPoints.values()) {
-      points.sort((a, b) => a.date.localeCompare(b.date) || a.odometer - b.odometer);
+      points.sort(
+        (a, b) => a.date.localeCompare(b.date) || a.odometer - b.odometer,
+      );
       for (let index = 1; index < points.length; index++) {
         const previous = points[index - 1];
         const current = points[index];
-        if (current.date > previous.date && current.odometer < previous.odometer) {
+        if (
+          current.date > previous.date &&
+          current.odometer < previous.odometer
+        ) {
           if (previous.row)
             addPreviewError(
               previous.row,
@@ -848,7 +854,10 @@ export class FuelService {
       select: { id: true, plateNumber: true },
     });
     const vehicleByPlate = new Map(
-      vehicles.map((vehicle) => [normalizedPlate(vehicle.plateNumber), vehicle]),
+      vehicles.map((vehicle) => [
+        normalizedPlate(vehicle.plateNumber),
+        vehicle,
+      ]),
     );
     const stations = await this.prisma.fuelStation.findMany({
       where: { isActive: true },
@@ -890,29 +899,52 @@ export class FuelService {
       );
       if (!candidate.stationId || !activeStationIds.has(candidate.stationId))
         candidate.errors.push('Select an active registered fuel station.');
-      if (candidate.odometer === null ||
-          !Number.isInteger(candidate.odometer) ||
-          candidate.odometer < 0 ||
-          candidate.odometer > 2147483647)
+      if (
+        candidate.odometer === null ||
+        !Number.isInteger(candidate.odometer) ||
+        candidate.odometer < 0 ||
+        candidate.odometer > 2147483647
+      )
         candidate.errors.push('Enter a valid whole-number odometer reading.');
-      if (candidate.liters === null ||
-          candidate.liters <= 0 ||
-          candidate.liters > 99_999_999.99 ||
-          Math.abs(candidate.liters * 100 - Math.round(candidate.liters * 100)) > 1e-8)
-        candidate.errors.push('Liters must be between 0.01 and 99,999,999.99 with at most two decimal places.');
-      if (candidate.pricePerLiter === null ||
-          candidate.pricePerLiter <= 0 ||
-          candidate.pricePerLiter > 99_999_999.99 ||
-          Math.abs(candidate.pricePerLiter * 100 - Math.round(candidate.pricePerLiter * 100)) > 1e-8)
-        candidate.errors.push('Unit price must be between 0.01 and 99,999,999.99 with at most two decimal places.');
-      if (candidate.liters !== null && candidate.pricePerLiter !== null &&
-          Math.round(candidate.liters * candidate.pricePerLiter * 100) / 100 >
-            9_999_999_999.99)
-        candidate.errors.push('Calculated total cost exceeds the supported limit.');
+      if (
+        candidate.liters === null ||
+        candidate.liters <= 0 ||
+        candidate.liters > 99_999_999.99 ||
+        Math.abs(candidate.liters * 100 - Math.round(candidate.liters * 100)) >
+          1e-8
+      )
+        candidate.errors.push(
+          'Liters must be between 0.01 and 99,999,999.99 with at most two decimal places.',
+        );
+      if (
+        candidate.pricePerLiter === null ||
+        candidate.pricePerLiter <= 0 ||
+        candidate.pricePerLiter > 99_999_999.99 ||
+        Math.abs(
+          candidate.pricePerLiter * 100 -
+            Math.round(candidate.pricePerLiter * 100),
+        ) > 1e-8
+      )
+        candidate.errors.push(
+          'Unit price must be between 0.01 and 99,999,999.99 with at most two decimal places.',
+        );
+      if (
+        candidate.liters !== null &&
+        candidate.pricePerLiter !== null &&
+        Math.round(candidate.liters * candidate.pricePerLiter * 100) / 100 >
+          9_999_999_999.99
+      )
+        candidate.errors.push(
+          'Calculated total cost exceeds the supported limit.',
+        );
       if (candidate.filledBy.length > 100)
-        candidate.errors.push('Filled-by name must be 100 characters or fewer.');
+        candidate.errors.push(
+          'Filled-by name must be 100 characters or fewer.',
+        );
       if (candidate.isFullTank === null)
-        candidate.errors.push('Confirm whether this was a full or partial tank.');
+        candidate.errors.push(
+          'Confirm whether this was a full or partial tank.',
+        );
       for (const [label, value] of [
         ['PO number', candidate.poNumber],
         ['SI number', candidate.siNumber],
@@ -927,9 +959,15 @@ export class FuelService {
 
     const duplicateKeys = new Map<string, FuelImportSaveRow[]>();
     for (const row of rows) {
-      if (!row.vehicleId || !row.stationId || !row.date ||
-          row.odometer === null || row.liters === null ||
-          row.pricePerLiter === null) continue;
+      if (
+        !row.vehicleId ||
+        !row.stationId ||
+        !row.date ||
+        row.odometer === null ||
+        row.liters === null ||
+        row.pricePerLiter === null
+      )
+        continue;
       const key = [
         row.vehicleId,
         row.stationId,
@@ -945,7 +983,9 @@ export class FuelService {
     for (const duplicates of duplicateKeys.values()) {
       if (duplicates.length > 1) {
         for (const row of duplicates) {
-          row.errors.push('This transaction is duplicated in the submitted workbook.');
+          row.errors.push(
+            'This transaction is duplicated in the submitted workbook.',
+          );
           row.status = 'ERROR';
         }
       }
@@ -954,10 +994,11 @@ export class FuelService {
     const saveOrder = rows
       .map((row, index) => ({ row, index }))
       .filter(({ row }) => row.status === 'READY')
-      .sort((a, b) =>
-        a.row.date.localeCompare(b.row.date) ||
-        (a.row.odometer ?? 0) - (b.row.odometer ?? 0) ||
-        a.index - b.index,
+      .sort(
+        (a, b) =>
+          a.row.date.localeCompare(b.row.date) ||
+          (a.row.odometer ?? 0) - (b.row.odometer ?? 0) ||
+          a.index - b.index,
       );
     for (const { row } of saveOrder) {
       try {
@@ -1006,14 +1047,16 @@ export class FuelService {
   }
 
   private importRowErrors(
-    row: Pick<ParsedFuelImportRow, 'plateNumber' | 'date' | 'liters' | 'pricePerLiter'>,
+    row: Pick<
+      ParsedFuelImportRow,
+      'plateNumber' | 'date' | 'liters' | 'pricePerLiter'
+    >,
     vehicleId: string | null,
   ): string[] {
     const errors: string[] = [];
     if (!row.plateNumber || !vehicleId)
       errors.push('Select an active registered vehicle by plate number.');
-    if (!isoDate(row.date))
-      errors.push('Enter a valid transaction date.');
+    if (!isoDate(row.date)) errors.push('Enter a valid transaction date.');
     else if (row.date > currentFuelDate())
       errors.push('Fuel-up date cannot be in the future.');
     if (row.liters === null || row.liters <= 0)
@@ -1472,9 +1515,7 @@ export class FuelService {
         include: includeFuel,
         orderBy: { entryDate: 'desc' },
       }),
-      actor
-        ? this.anomalies(actor, from, to, true)
-        : Promise.resolve([]),
+      actor ? this.anomalies(actor, from, to, true) : Promise.resolve([]),
     ]);
     const entries = await Promise.all(rows.map((r) => this.toResponse(r)));
     const active = entries.filter((r) => !r.isVoided);
@@ -1490,19 +1531,24 @@ export class FuelService {
           totalLiters: fillUps.reduce((s, r) => s + r.liters, 0),
           totalCost: fillUps.reduce((s, r) => s + r.totalCost, 0),
           ...efficiency,
-          anomalyCount: anomalies.filter((anomaly) => anomaly.vehicleId === vehicleId)
-            .length,
+          anomalyCount: anomalies.filter(
+            (anomaly) => anomaly.vehicleId === vehicleId,
+          ).length,
         };
       },
     );
-    const periodDates = rows.map((row) => row.entryDate.toISOString().slice(0, 10));
+    const periodDates = rows.map((row) =>
+      row.entryDate.toISOString().slice(0, 10),
+    );
     const efficiency = fuelCycleMetrics(active);
     return {
       entries,
       summaries,
       anomalies,
       reportPeriod: {
-        from: from ?? (periodDates.length ? periodDates[periodDates.length - 1] : null),
+        from:
+          from ??
+          (periodDates.length ? periodDates[periodDates.length - 1] : null),
         to: to ?? (periodDates.length ? periodDates[0] : null),
       },
       totals: {

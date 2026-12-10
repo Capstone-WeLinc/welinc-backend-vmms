@@ -43,10 +43,7 @@ import {
   UpdateFuelAnomalyThresholdDto,
   VoidFuelDto,
 } from './fuel.dto';
-import {
-  FuelImportDraftDto,
-  SaveFuelImportDto,
-} from './dto/fuel-import.dto';
+import { FuelImportDraftDto, SaveFuelImportDto } from './dto/fuel-import.dto';
 
 function fuelImportUploadInterceptor() {
   return FileInterceptor('file', {
@@ -162,9 +159,7 @@ export class FuelController {
   @Roles(UserRole.OPERATIONS)
   @Post('import/preview')
   @UseInterceptors(fuelImportUploadInterceptor())
-  previewImport(
-    @UploadedFile() file: { buffer: Buffer } | undefined,
-  ) {
+  previewImport(@UploadedFile() file: { buffer: Buffer } | undefined) {
     if (!file)
       throw new BadRequestException('Upload an .xlsx fuel statement workbook.');
     return this.fuel.previewImport(file.buffer);
@@ -172,10 +167,7 @@ export class FuelController {
 
   @Roles(UserRole.OPERATIONS)
   @Post('import')
-  saveImport(
-    @Body() dto: SaveFuelImportDto,
-    @Req() req: { user: FuelActor },
-  ) {
+  saveImport(@Body() dto: SaveFuelImportDto, @Req() req: { user: FuelActor }) {
     return this.fuel.saveImportRows(dto.rows, req.user);
   }
 
@@ -210,12 +202,7 @@ export class FuelController {
     @Body() dto: FuelImportDraftDto,
     @Req() req: { user: FuelActor },
   ) {
-    return this.fuel.updateImportDraft(
-      id,
-      dto.sourceName,
-      dto.rows,
-      req.user,
-    );
+    return this.fuel.updateImportDraft(id, dto.sourceName, dto.rows, req.user);
   }
 
   @Roles(UserRole.OPERATIONS)

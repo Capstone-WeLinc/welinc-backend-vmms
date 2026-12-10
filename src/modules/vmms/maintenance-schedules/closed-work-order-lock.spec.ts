@@ -44,7 +44,9 @@ describe('Completed and Cancelled maintenance-log locks', () => {
         },
       };
       prisma.maintenanceSchedule.findFirst.mockResolvedValue(schedule);
-      prisma.maintenanceSchedule.findUnique = jest.fn().mockResolvedValue(schedule);
+      prisma.maintenanceSchedule.findUnique = jest
+        .fn()
+        .mockResolvedValue(schedule);
       prisma.maintenanceSchedule.findUniqueOrThrow.mockResolvedValue(schedule);
 
       await expect(

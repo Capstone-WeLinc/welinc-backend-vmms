@@ -22,17 +22,19 @@ describe('VehiclesService.bulkUpdateOdometer', () => {
 
     const updateSpy = jest
       .spyOn(service as any, 'updateOdometerInTransaction')
-      .mockImplementation(async (_tx: any, vehicleId: string, odometer: number) => {
-        if (vehicleId === 'v-updated') {
-          return { changed: true, vehicle: { id: vehicleId, odometer } };
-        }
-        if (vehicleId === 'v-unchanged') {
-          return { changed: false, vehicle: { id: vehicleId, odometer } };
-        }
-        throw new BadRequestException(
-          'Odometer cannot be lower than the current reading (1000).',
-        );
-      });
+      .mockImplementation(
+        async (_tx: any, vehicleId: string, odometer: number) => {
+          if (vehicleId === 'v-updated') {
+            return { changed: true, vehicle: { id: vehicleId, odometer } };
+          }
+          if (vehicleId === 'v-unchanged') {
+            return { changed: false, vehicle: { id: vehicleId, odometer } };
+          }
+          throw new BadRequestException(
+            'Odometer cannot be lower than the current reading (1000).',
+          );
+        },
+      );
 
     const result = await service.bulkUpdateOdometer(
       [

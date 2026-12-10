@@ -94,7 +94,8 @@ export class NotificationDeliveryService {
       if (requiredEvents.has(eventCode)) {
         channels.push('EMAIL', 'PUSH');
       } else {
-        const optionalKey = optionalEvents[eventCode as keyof typeof optionalEvents];
+        const optionalKey =
+          optionalEvents[eventCode as keyof typeof optionalEvents];
         if (optionalKey && prefs) {
           if (prefs[optionalKey.email] === true) channels.push('EMAIL');
           if (prefs[optionalKey.push] === true) channels.push('PUSH');
@@ -117,14 +118,17 @@ export class NotificationDeliveryService {
       });
     }
 
-    const maintenanceItems = await this.prisma.maintenanceNotification.findMany({
-      where: { channelsQueuedAt: null },
-      orderBy: { createdAt: 'asc' },
-      take: 100,
-      select: { id: true, userId: true, kind: true },
-    });
+    const maintenanceItems = await this.prisma.maintenanceNotification.findMany(
+      {
+        where: { channelsQueuedAt: null },
+        orderBy: { createdAt: 'asc' },
+        take: 100,
+        select: { id: true, userId: true, kind: true },
+      },
+    );
     for (const item of maintenanceItems) {
-      const eventCode = maintenanceEvent[item.kind as keyof typeof maintenanceEvent];
+      const eventCode =
+        maintenanceEvent[item.kind as keyof typeof maintenanceEvent];
       if (!eventCode) {
         await this.prisma.maintenanceNotification.updateMany({
           where: { id: item.id, channelsQueuedAt: null },
@@ -188,22 +192,36 @@ export class NotificationDeliveryService {
           attempts,
           status: terminal ? 'FAILED' : 'QUEUED',
           nextAttemptAt: new Date(Date.now() + delaySeconds * 1000),
-          lastError: error instanceof Error ? error.name.slice(0, 100) : 'delivery_error',
+          lastError:
+            error instanceof Error
+              ? error.name.slice(0, 100)
+              : 'delivery_error',
         },
       });
-      if (terminal) this.logger.warn(`Notification ${item.notificationId} ${item.channel} delivery exhausted retries.`);
+      if (terminal)
+        this.logger.warn(
+          `Notification ${item.notificationId} ${item.channel} delivery exhausted retries.`,
+        );
     }
   }
 
   private async sendEmail(
-    item: Prisma.NotificationDeliveryGetPayload<{ include: { notification: true; maintenanceNotification: true } }>,
+    item: Prisma.NotificationDeliveryGetPayload<{
+      include: { notification: true; maintenanceNotification: true };
+    }>,
   ) {
     const notification = this.payload(item);
     const person = await this.prisma.vmmsPerson.findUnique({
       where: { authUserId: notification.userId },
       select: { email: true, isActive: true, deleted: true, erased: true },
     });
-    if (!person || !person.isActive || person.deleted || person.erased || !person.email) {
+    if (
+      !person ||
+      !person.isActive ||
+      person.deleted ||
+      person.erased ||
+      !person.email
+    ) {
       throw new Error('Recipient email is unavailable.');
     }
     await this.mail.sendMailRequired({
@@ -214,7 +232,9 @@ export class NotificationDeliveryService {
   }
 
   private async sendPush(
-    item: Prisma.NotificationDeliveryGetPayload<{ include: { notification: true; maintenanceNotification: true } }>,
+    item: Prisma.NotificationDeliveryGetPayload<{
+      include: { notification: true; maintenanceNotification: true };
+    }>,
   ) {
     const notification = this.payload(item);
     const devices = await this.prisma.vmmsPushDevice.findMany({
@@ -230,24 +250,30 @@ export class NotificationDeliveryService {
     }
     const response = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(devices.map((device) => ({
-        to: device.expoToken,
-        title: notification.title,
-        body: notification.message,
-        data: {
-          system: 'VMMS',
-          notificationId: notification.id,
-          eventCode: notification.eventCode,
-          category: notification.category,
-          actionType: notification.actionType,
-          actionTargetId: notification.actionTargetId,
-        },
-        sound: 'default',
-      }))),
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(
+        devices.map((device) => ({
+          to: device.expoToken,
+          title: notification.title,
+          body: notification.message,
+          data: {
+            system: 'VMMS',
+            notificationId: notification.id,
+            eventCode: notification.eventCode,
+            category: notification.category,
+            actionType: notification.actionType,
+            actionTargetId: notification.actionTargetId,
+          },
+          sound: 'default',
+        })),
+      ),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) throw new Error(`Expo push returned HTTP ${response.status}.`);
+    if (!response.ok)
+      throw new Error(`Expo push returned HTTP ${response.status}.`);
     const payload = (await response.json()) as {
       data?: Array<{ status?: string; details?: { error?: string } }>;
     };
@@ -255,13 +281,18 @@ export class NotificationDeliveryService {
     if (tickets.length !== devices.length) {
       throw new Error('Expo returned an incomplete push delivery response.');
     }
-    const invalidTokens = tickets.flatMap((ticket, index) =>
-      ticket.status === 'error' && ticket.details?.error === 'DeviceNotRegistered'
-        ? [devices[index]?.id]
-        : [],
-    ).filter((id): id is string => Boolean(id));
+    const invalidTokens = tickets
+      .flatMap((ticket, index) =>
+        ticket.status === 'error' &&
+        ticket.details?.error === 'DeviceNotRegistered'
+          ? [devices[index]?.id]
+          : [],
+      )
+      .filter((id): id is string => Boolean(id));
     if (invalidTokens.length) {
-      await this.prisma.vmmsPushDevice.deleteMany({ where: { id: { in: invalidTokens } } });
+      await this.prisma.vmmsPushDevice.deleteMany({
+        where: { id: { in: invalidTokens } },
+      });
     }
     if (tickets.length && invalidTokens.length === tickets.length) {
       await this.prisma.notificationDelivery.update({
@@ -270,7 +301,13 @@ export class NotificationDeliveryService {
       });
       return;
     }
-    if (tickets.some((ticket) => ticket.status === 'error' && ticket.details?.error !== 'DeviceNotRegistered')) {
+    if (
+      tickets.some(
+        (ticket) =>
+          ticket.status === 'error' &&
+          ticket.details?.error !== 'DeviceNotRegistered',
+      )
+    ) {
       throw new Error('Expo rejected one or more push messages.');
     }
   }
@@ -293,7 +330,8 @@ export class NotificationDeliveryService {
       };
     }
     const maintenance = item.maintenanceNotification;
-    if (!maintenance) throw new Error('Notification delivery has no source row.');
+    if (!maintenance)
+      throw new Error('Notification delivery has no source row.');
     const kind = maintenance.kind as keyof typeof maintenanceEvent;
     return {
       id: maintenance.id,

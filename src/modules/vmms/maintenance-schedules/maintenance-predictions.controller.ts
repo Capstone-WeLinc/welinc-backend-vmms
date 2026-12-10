@@ -15,9 +15,7 @@ import { MaintenancePredictionsService } from './maintenance-predictions.service
 @UseGuards(JwtAuthGuard, RolesGuard)
 @RoleSystem(SystemType.VMMS)
 export class MaintenancePredictionsController {
-  constructor(
-    private readonly predictions: MaintenancePredictionsService,
-  ) {}
+  constructor(private readonly predictions: MaintenancePredictionsService) {}
 
   @Roles(UserRole.OPERATIONS)
   @Get('predictions')

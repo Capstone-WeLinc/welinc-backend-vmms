@@ -6,10 +6,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { SystemType, UserRole } from '@prisma/client';
-import {
-  RoleSystem,
-  Roles,
-} from '../../../../auth/decorators/roles.decorator';
+import { RoleSystem, Roles } from '../../../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../../auth/guards/roles.guard';
 import { VrmsRepairReferralsService } from './vrms-repair-referrals.service';
@@ -25,5 +22,4 @@ export class VrmsRepairReferralsController {
   retry(@Param('id', ParseUUIDPipe) id: string) {
     return this.referrals.retryFailed(id);
   }
-
 }

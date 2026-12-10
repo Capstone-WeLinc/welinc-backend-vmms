@@ -69,21 +69,28 @@ function validateChecklistSubmission(
     });
   }
   const missingEvidence = required.flatMap((requiredItem) => {
-    const entry = entries.find((item) => isRecord(item) && item.id === requiredItem.id);
+    const entry = entries.find(
+      (item) => isRecord(item) && item.id === requiredItem.id,
+    );
     if (!isRecord(entry)) return [];
     const problems: string[] = [];
-    if (requiredItem.requiresNote && !(typeof entry.note === 'string' && entry.note.trim())) {
+    if (
+      requiredItem.requiresNote &&
+      !(typeof entry.note === 'string' && entry.note.trim())
+    ) {
       problems.push(`${requiredItem.text}: add the required note.`);
     }
     if (requiredItem.requiresPhoto) {
       const partDetails = isRecord(partDetailsValue) ? partDetailsValue : {};
       const partValue = partDetails[requiredItem.id];
       const part = isRecord(partValue) ? partValue : {};
-      if (!Array.isArray(part.attachments) || !part.attachments.length) problems.push(`${requiredItem.text}: upload the required photo.`);
+      if (!Array.isArray(part.attachments) || !part.attachments.length)
+        problems.push(`${requiredItem.text}: upload the required photo.`);
     }
     return problems;
   });
-  if (missingEvidence.length) throw new BadRequestException(missingEvidence.join('\n'));
+  if (missingEvidence.length)
+    throw new BadRequestException(missingEvidence.join('\n'));
   if (
     !Array.isArray(items) ||
     entries.length !== required.length ||
@@ -159,9 +166,12 @@ export function applyWorkOrderWorkflow(
       if (incoming[key] !== undefined) progress[key] = incoming[key];
     if (
       incoming.laborCost != null &&
-      (!Number.isFinite(Number(incoming.laborCost)) || Number(incoming.laborCost) < 0)
+      (!Number.isFinite(Number(incoming.laborCost)) ||
+        Number(incoming.laborCost) < 0)
     )
-      throw new BadRequestException('Enter a valid labor cost of zero or more.');
+      throw new BadRequestException(
+        'Enter a valid labor cost of zero or more.',
+      );
     if (
       incoming.inspectorRemarks !== undefined &&
       typeof incoming.inspectorRemarks !== 'string'
@@ -175,7 +185,9 @@ export function applyWorkOrderWorkflow(
           !['pass', 'fail', 'notChecked', 'pending'].includes(item.status),
       )
     )
-      throw new BadRequestException('Inspection results must be Pass, Failed, or Not Checked.');
+      throw new BadRequestException(
+        'Inspection results must be Pass, Failed, or Not Checked.',
+      );
     if (intent !== 'SAVE') {
       const execution = records(prior.executionItems);
       if (
@@ -203,11 +215,17 @@ export function applyWorkOrderWorkflow(
         throw new BadRequestException(
           'At least one failed inspection item is required before sending this work order for repair.',
         );
-      if (intent === 'REPAIR' && items.some((item) => item.status === 'notChecked'))
+      if (
+        intent === 'REPAIR' &&
+        items.some((item) => item.status === 'notChecked')
+      )
         throw new BadRequestException(
           'Return an inspection with unchecked items so the mechanic can complete the unfinished work.',
         );
-      if (intent === 'RETURN' && !items.some((item) => item.status === 'notChecked'))
+      if (
+        intent === 'RETURN' &&
+        !items.some((item) => item.status === 'notChecked')
+      )
         throw new BadRequestException(
           'At least one unchecked inspection item is required before returning this work order.',
         );
@@ -226,8 +244,7 @@ export function applyWorkOrderWorkflow(
       progress.approvalStatus =
         intent === 'APPROVE'
           ? 'Verified'
-          : intent === 'REJECT'
-            || intent === 'RETURN'
+          : intent === 'REJECT' || intent === 'RETURN'
             ? 'Rejected'
             : 'For Repair';
       if (intent === 'REPAIR') progress.maintenanceClass = 'REPAIR';
@@ -238,8 +255,9 @@ export function applyWorkOrderWorkflow(
           : intent === 'REPAIR'
             ? 'For Repair'
             : 'Returned';
-      const priorHistory = Array.isArray(prior.inspectionHistory)
-        ? prior.inspectionHistory
+      const priorInspectionHistory: unknown = prior.inspectionHistory;
+      const priorHistory: unknown[] = Array.isArray(priorInspectionHistory)
+        ? priorInspectionHistory
         : [];
       progress.inspectionHistory = [
         ...priorHistory,
@@ -295,7 +313,8 @@ export function applyWorkOrderWorkflow(
             : '';
         progress.rejectionRemarks = rejectionRemarks;
       }
-      progress.mechanicReturned = intent === 'REPAIR' || intent === 'RETURN' || intent === 'REJECT';
+      progress.mechanicReturned =
+        intent === 'REPAIR' || intent === 'RETURN' || intent === 'REJECT';
       progress.mechanicSubmitted = intent === 'APPROVE';
       status =
         intent === 'APPROVE'

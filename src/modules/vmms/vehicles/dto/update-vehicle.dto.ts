@@ -25,14 +25,14 @@ export class UpdateVehicleDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(80)
-  @Matches(/^[\p{L}\p{M} .’'&+\-]+$/u)
+  @Matches(/^[\p{L}\p{M} .’'&+-]+$/u)
   make?: string;
 
   @ValidateIf((_object, value) => value !== undefined)
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
-  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]+$/u)
   model?: string;
 
   @ValidateIf((_object, value) => value !== undefined)
@@ -45,14 +45,14 @@ export class UpdateVehicleDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
-  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]+$/u)
   engineType?: string;
 
   @ValidateIf((_object, value) => value !== undefined)
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
-  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]+$/u)
   truckSizeCategory?: string;
 
   @ValidateIf((_object, value) => value !== undefined)

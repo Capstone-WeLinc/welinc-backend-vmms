@@ -94,7 +94,9 @@ describe('MaintenanceCostingController role access', () => {
 
   it('allows Operations to export Excel and records PDF exports with the selected scope', async () => {
     await request(app.getHttpServer())
-      .get('/maintenance-costing/export.xlsx?from=2026-06-01&to=2026-06-30&selectedTruckId=vehicle-1')
+      .get(
+        '/maintenance-costing/export.xlsx?from=2026-06-01&to=2026-06-30&selectedTruckId=vehicle-1',
+      )
       .set('Authorization', `Bearer ${token([vmmsRole(UserRole.OPERATIONS)])}`)
       .expect(200);
     expect(service.exportXlsx).toHaveBeenCalledWith(

@@ -113,12 +113,18 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       'Environment check failed:\n  SMTP_USER and SMTP_PASS must be configured together',
     );
   }
-  if ((parsed.data.SMTP_USER || parsed.data.SMTP_PASS) && !parsed.data.SMTP_HOST) {
+  if (
+    (parsed.data.SMTP_USER || parsed.data.SMTP_PASS) &&
+    !parsed.data.SMTP_HOST
+  ) {
     throw new Error(
       'Environment check failed:\n  SMTP_HOST is required when SMTP credentials are configured',
     );
   }
-  if (parsed.data.SMTP_HOST && (!parsed.data.SMTP_USER || !parsed.data.SMTP_PASS)) {
+  if (
+    parsed.data.SMTP_HOST &&
+    (!parsed.data.SMTP_USER || !parsed.data.SMTP_PASS)
+  ) {
     throw new Error(
       'Environment check failed:\n  SMTP_USER and SMTP_PASS are required when SMTP_HOST is set',
     );

@@ -52,7 +52,9 @@ export const BMS_FLEET_CHANGE_TOKENS = Symbol('BMS_FLEET_CHANGE_TOKENS');
 export const BMS_SCHEDULE_READ_TOKENS = Symbol('BMS_SCHEDULE_READ_TOKENS');
 
 /** VMMS's token for BMS maintenance hold and cancellation operations. */
-export const BMS_MAINTENANCE_WRITE_TOKENS = Symbol('BMS_MAINTENANCE_WRITE_TOKENS');
+export const BMS_MAINTENANCE_WRITE_TOKENS = Symbol(
+  'BMS_MAINTENANCE_WRITE_TOKENS',
+);
 
 /** VMMS's token for VRMS fleet-change invalidations. */
 export const VRMS_FLEET_CHANGE_TOKENS = Symbol('VRMS_FLEET_CHANGE_TOKENS');
@@ -262,7 +264,9 @@ export function readVerifyConfig(
           audience: 'BMS',
           scope: 'maintenance.write',
           onError: (reason) =>
-            logger.warn(`could not get a BMS maintenance-write token: ${reason}`),
+            logger.warn(
+              `could not get a BMS maintenance-write token: ${reason}`,
+            ),
         });
       },
     },

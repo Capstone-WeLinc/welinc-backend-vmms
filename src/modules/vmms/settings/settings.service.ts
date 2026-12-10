@@ -110,11 +110,7 @@ export class SettingsCatalogService {
     ];
   }
 
-  async updateCatalog(
-    key: string,
-    value: number,
-    actor: SettingsCatalogActor,
-  ) {
+  async updateCatalog(key: string, value: number, actor: SettingsCatalogActor) {
     this.requireAdmin(actor);
 
     if (!Number.isFinite(value)) {

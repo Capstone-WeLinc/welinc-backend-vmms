@@ -1,4 +1,8 @@
-import { INestApplication, UnauthorizedException, ValidationPipe } from '@nestjs/common';
+import {
+  INestApplication,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { SystemType, UserRole } from '@prisma/client';
@@ -26,7 +30,8 @@ describe('VehiclesController bulk odometer endpoint', () => {
       .overrideGuard(JwtAuthGuard)
       .useValue({
         canActivate: (ctx: any) => {
-          const auth = ctx.switchToHttp().getRequest().headers.authorization ?? '';
+          const auth =
+            ctx.switchToHttp().getRequest().headers.authorization ?? '';
           if (!auth.startsWith('Bearer ')) throw new UnauthorizedException();
           ctx.switchToHttp().getRequest().user = jwt.verify(auth.slice(7));
           return true;
