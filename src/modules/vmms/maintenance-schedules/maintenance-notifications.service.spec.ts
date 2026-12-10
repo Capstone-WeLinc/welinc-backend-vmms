@@ -59,7 +59,10 @@ describe('maintenance notifications', () => {
       expect.objectContaining({
         where: {
           userId: 'a',
-          schedule: { deletedAt: null, assignedMechanicId: 'a' },
+          schedule: {
+            deletedAt: null,
+            OR: [{ assignedMechanicId: 'a' }, { chiefMechanicId: 'a' }],
+          },
         },
       }),
     );
@@ -69,7 +72,10 @@ describe('maintenance notifications', () => {
           id: 'other-notification',
           userId: 'a',
           readAt: null,
-          schedule: { deletedAt: null, assignedMechanicId: 'a' },
+          schedule: {
+            deletedAt: null,
+            OR: [{ assignedMechanicId: 'a' }, { chiefMechanicId: 'a' }],
+          },
         },
       }),
     );
@@ -111,14 +117,14 @@ describe('maintenance notifications', () => {
     const calls = prisma.notification.createMany.mock.calls;
     expect(calls).toHaveLength(3);
     expect(
-      calls[0][0].data.map((item: { userId: string }) => item.userId),
-    ).toEqual(['chief', 'mechanic']);
+      calls[0][0].data.map((item: { userId: string }) => item.userId).sort(),
+    ).toEqual(['chief', 'mechanic'].sort());
     expect(
-      calls[1][0].data.map((item: { userId: string }) => item.userId),
-    ).toEqual(['admin', 'operations', 'mechanic']);
+      calls[1][0].data.map((item: { userId: string }) => item.userId).sort(),
+    ).toEqual(['admin', 'operations', 'mechanic', 'chief'].sort());
     expect(
-      calls[2][0].data.map((item: { userId: string }) => item.userId),
-    ).toEqual(['chief', 'admin', 'operations', 'mechanic']);
+      calls[2][0].data.map((item: { userId: string }) => item.userId).sort(),
+    ).toEqual(['chief', 'admin', 'operations', 'mechanic'].sort());
     expect(
       calls[2][0].data.every(
         (item: { type: string }) => item.type === 'critical',
@@ -214,6 +220,7 @@ describe('maintenance notifications', () => {
       ]);
       expect(to(rows, 'Maintenance overdue escalation')).toEqual([
         'admin',
+        'chief-a',
         'mech-a',
         'ops',
       ]);

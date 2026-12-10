@@ -1184,9 +1184,9 @@ export class MaintenanceSchedulesService {
         'A target due date is required for time-based maintenance schedules.',
       );
     const expectedReturn =
-      triggerType === MaintenanceTriggerType.TIME
-        ? targetDueDate
-        : expectedReturnDate(data.expectedReturnDate);
+      triggerType === MaintenanceTriggerType.ODOMETER
+        ? expectedReturnDate(data.expectedReturnDate)
+        : targetDueDate;
     await this.assertNoPendingDuplicate(this.prisma, data);
     const checklist = await this.resolveChecklistTemplate(this.prisma, data);
     const workOrderProgress = this.normalizeWorkOrderProgress(
@@ -1451,12 +1451,12 @@ export class MaintenanceSchedulesService {
             'A target due date is required for time-based maintenance schedules.',
           );
         const expectedReturn =
-          triggerType === MaintenanceTriggerType.TIME
-            ? targetDueDate
-            : expectedReturnDate(
+          triggerType === MaintenanceTriggerType.ODOMETER
+            ? expectedReturnDate(
                 data.expectedReturnDate,
                 previous.expectedReturnDate,
-              );
+              )
+            : targetDueDate;
         if (
           ['IN_PROGRESS', 'DONE'].includes(previous.status) &&
           startDate.getTime() !== previous.startDate?.getTime()

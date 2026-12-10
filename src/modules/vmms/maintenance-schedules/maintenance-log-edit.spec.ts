@@ -120,6 +120,12 @@ describe('Operations-requested, Admin-approved unlocks and audited maintenance-l
           actionTargetId: currentSchedule.id,
           dedupeKey: `maintenance-log-unlock:unlock-1:requested:${admin.sub}`,
         }),
+        expect.objectContaining({
+          userId: 'chief-1',
+          title: 'Maintenance log unlock requested',
+          actionTargetId: currentSchedule.id,
+          dedupeKey: 'maintenance-log-unlock:unlock-1:requested:chief-1',
+        }),
       ],
       skipDuplicates: true,
     });
@@ -161,6 +167,12 @@ describe('Operations-requested, Admin-approved unlocks and audited maintenance-l
           title: 'Maintenance log unlock approved',
           actionTargetId: currentSchedule.id,
           dedupeKey: `maintenance-log-unlock:unlock-request-1:approve:${operations.sub}`,
+        }),
+        expect.objectContaining({
+          userId: 'chief-1',
+          title: 'Maintenance log unlock approved',
+          actionTargetId: currentSchedule.id,
+          dedupeKey: 'maintenance-log-unlock:unlock-request-1:approve:chief-1',
         }),
       ],
       skipDuplicates: true,
