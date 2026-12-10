@@ -28,7 +28,12 @@ export class NotificationsController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleSystem(SystemType.VMMS)
-  @Roles(UserRole.ADMIN, UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC, UserRole.MECHANIC)
+  @Roles(
+    UserRole.ADMIN,
+    UserRole.OPERATIONS,
+    UserRole.CHIEF_MECHANIC,
+    UserRole.MECHANIC,
+  )
   @Get('preferences')
   preferences(@Req() req: { user: { sub: string } }) {
     return this.notificationsService.getPreferences(req.user.sub);
@@ -36,7 +41,12 @@ export class NotificationsController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleSystem(SystemType.VMMS)
-  @Roles(UserRole.ADMIN, UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC, UserRole.MECHANIC)
+  @Roles(
+    UserRole.ADMIN,
+    UserRole.OPERATIONS,
+    UserRole.CHIEF_MECHANIC,
+    UserRole.MECHANIC,
+  )
   @Patch('preferences')
   updatePreferences(
     @Req() req: { user: { sub: string } },
@@ -47,7 +57,12 @@ export class NotificationsController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleSystem(SystemType.VMMS)
-  @Roles(UserRole.ADMIN, UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC, UserRole.MECHANIC)
+  @Roles(
+    UserRole.ADMIN,
+    UserRole.OPERATIONS,
+    UserRole.CHIEF_MECHANIC,
+    UserRole.MECHANIC,
+  )
   @Post('push-devices')
   registerPushDevice(
     @Req() req: { user: { sub: string } },
@@ -58,13 +73,21 @@ export class NotificationsController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RoleSystem(SystemType.VMMS)
-  @Roles(UserRole.ADMIN, UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC, UserRole.MECHANIC)
+  @Roles(
+    UserRole.ADMIN,
+    UserRole.OPERATIONS,
+    UserRole.CHIEF_MECHANIC,
+    UserRole.MECHANIC,
+  )
   @Delete('push-devices')
   unregisterPushDevice(
     @Req() req: { user: { sub: string } },
     @Body() body: UnregisterPushDeviceDto,
   ) {
-    return this.notificationsService.unregisterPushDevice(req.user.sub, body.expoToken);
+    return this.notificationsService.unregisterPushDevice(
+      req.user.sub,
+      body.expoToken,
+    );
   }
 
   @UseGuards(JwtAuthGuard)

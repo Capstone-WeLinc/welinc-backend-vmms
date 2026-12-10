@@ -1,4 +1,13 @@
-import { IsString, IsArray, IsNotEmpty, ValidateNested, IsOptional, IsBoolean, MaxLength, Matches } from 'class-validator';
+import {
+  IsString,
+  IsArray,
+  IsNotEmpty,
+  ValidateNested,
+  IsOptional,
+  IsBoolean,
+  MaxLength,
+  Matches,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreateChecklistItemDto {
@@ -27,7 +36,7 @@ export class CreateChecklistDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
-  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]+$/u)
   type: string;
 
   @IsArray()

@@ -17,7 +17,10 @@ import {
   VRMS_STATUS_TOKENS,
 } from '../../../../auth/verify';
 import { PrismaService } from '../../../../shared/prisma.service';
-import { ScheduleActor, scheduleScope } from '../../maintenance-schedules/schedule-access';
+import {
+  ScheduleActor,
+  scheduleScope,
+} from '../../maintenance-schedules/schedule-access';
 
 const REQUEST_TIMEOUT_MS = 5_000;
 const MAX_PAGE_SIZE = 100;
@@ -244,7 +247,9 @@ export class VrmsRepairReadsService {
         });
         if (response.status === 401) throw new UnauthorizedException();
         if (response.status === 404) {
-          throw new NotFoundException('The repair record was not found in VRMS.');
+          throw new NotFoundException(
+            'The repair record was not found in VRMS.',
+          );
         }
         if (response.status === 429 || response.status >= 500) {
           throw new ServiceUnavailableException(
@@ -257,7 +262,8 @@ export class VrmsRepairReadsService {
           );
         }
         try {
-          return await response.json();
+          const payload: unknown = await response.json();
+          return payload;
         } catch {
           throw new BadGatewayException(
             'VRMS returned an invalid repair-data response.',

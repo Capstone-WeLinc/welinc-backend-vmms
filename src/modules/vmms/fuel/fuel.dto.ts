@@ -35,14 +35,30 @@ export class FuelFillUpDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
   pricePerLiter!: number;
-  @IsOptional() @IsString() @MaxLength(100) @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]*$/u) poNumber?: string;
-  @IsOptional() @IsString() @MaxLength(100) @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]*$/u) siNumber?: string;
-  @IsOptional() @IsString() @MaxLength(100) @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]*$/u) product?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]*$/u)
+  poNumber?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]*$/u)
+  siNumber?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]*$/u)
+  product?: string;
   @Type(() => Number) @IsInt() @Min(0) @Max(2147483647) odometer!: number;
   @Transform(({ value }) => multipartBoolean(value))
   @IsBoolean()
   isFullTank!: boolean;
-  @IsString() @MinLength(1) @MaxLength(100) @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u) filledBy!: string;
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]+$/u)
+  filledBy!: string;
 }
 
 export class VoidFuelDto {
@@ -55,14 +71,18 @@ export class FuelAcknowledgmentDto {
   @IsOptional() @IsString() remark?: string;
 }
 export class FuelStationDto {
-  @IsString() @MinLength(1) @MaxLength(100) @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u) name!: string;
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]+$/u)
+  name!: string;
 }
 export class UpdateFuelStationDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsString()
   @MinLength(1)
   @MaxLength(100)
-  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'\-]+$/u)
+  @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]+$/u)
   name?: string;
 
   @ValidateIf((_object, value) => value !== undefined)

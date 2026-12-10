@@ -23,7 +23,9 @@ export class BmsTripOdometerDto {
   @IsString() @IsNotEmpty() @MaxLength(120) tripId!: string;
   @IsUUID() vmmsVehicleId!: string;
   @IsInt() @Min(1) @Max(2147483647) odometerKm!: number;
-  @IsDateString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/) completedAt!: string;
+  @IsDateString()
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
+  completedAt!: string;
 }
 
 export class BmsUtilizationSummaryDto {
@@ -35,7 +37,9 @@ export class BmsUtilizationSummaryDto {
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) periodEnd!: string;
   @IsInt() @Min(0) @Max(2147483647) completedTripCount!: number;
   @IsNumber() @Min(0) @Max(2147483647) totalDistanceKm!: number;
-  @IsDateString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/) generatedAt!: string;
+  @IsDateString()
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
+  generatedAt!: string;
 }
 
 export class BmsPreTripFailedItemDto {
@@ -50,9 +54,14 @@ export class BmsPreTripInspectionDto {
   @IsString() @IsNotEmpty() @MaxLength(120) tripId!: string;
   @IsUUID() vmmsVehicleId!: string;
   @IsString() @IsNotEmpty() @MaxLength(100) checklistVersion!: string;
-  @IsDateString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/) completedAt!: string;
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100)
-  @ValidateNested({ each: true }) @Type(() => BmsPreTripFailedItemDto)
+  @IsDateString()
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
+  completedAt!: string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => BmsPreTripFailedItemDto)
   failedItems!: BmsPreTripFailedItemDto[];
 }
 

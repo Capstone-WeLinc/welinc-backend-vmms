@@ -89,9 +89,7 @@ function parsedNumberText(raw: unknown): number | null {
   } else if (lastComma >= 0) {
     const decimalDigits = text.length - lastComma - 1;
     normalized =
-      decimalDigits > 0 &&
-      decimalDigits <= 2 &&
-      text.indexOf(',') === lastComma
+      decimalDigits > 0 && decimalDigits <= 2 && text.indexOf(',') === lastComma
         ? `${text.slice(0, lastComma).replace(/,/g, '')}.${text.slice(lastComma + 1)}`
         : text.replace(/,/g, '');
   }
@@ -255,8 +253,7 @@ function salesInvoiceSuggestion(
       /(?:sales\s+invoice|invoice)[ \t]*(?:no\.?|number|#)[ \t]*[:#]?[ \t]*([A-Z0-9][A-Z0-9/-]{2,})/i.exec(
         content,
       );
-    if (match && match[1].length <= 100)
-      return suggestion(match[1], null);
+    if (match && match[1].length <= 100) return suggestion(match[1], null);
   }
   return suggestion<string>(null, null);
 }

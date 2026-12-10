@@ -241,12 +241,18 @@ export function toGrant(
 function readSystemRoles(value: unknown): SystemRolesEntry[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry): SystemRolesEntry[] => {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return [];
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry))
+      return [];
     const record = entry as Record<string, unknown>;
-    if (typeof record['system'] !== 'string' || !Array.isArray(record['roles'])) return [];
-    return [{
-      system: record['system'],
-      roles: record['roles'].filter((role): role is string => typeof role === 'string'),
-    }];
+    if (typeof record['system'] !== 'string' || !Array.isArray(record['roles']))
+      return [];
+    return [
+      {
+        system: record['system'],
+        roles: record['roles'].filter(
+          (role): role is string => typeof role === 'string',
+        ),
+      },
+    ];
   });
 }

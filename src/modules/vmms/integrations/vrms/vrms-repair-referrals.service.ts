@@ -57,9 +57,7 @@ type FuelAnomalyReferralPayload = {
   chiefMechanicRemarks: null;
 };
 
-type ReferralPayload =
-  | InspectionReferralPayload
-  | FuelAnomalyReferralPayload;
+type ReferralPayload = InspectionReferralPayload | FuelAnomalyReferralPayload;
 
 class ReferralResponseError extends Error {
   constructor(readonly status: number) {
@@ -124,8 +122,9 @@ export class VrmsRepairReferralsService {
       throw new NotFoundException('The assigned truck could not be found.');
     }
 
-    const inspectionItems = Array.isArray(progress.inspectionItems)
-      ? progress.inspectionItems
+    const rawInspectionItems: unknown = progress.inspectionItems;
+    const inspectionItems: unknown[] = Array.isArray(rawInspectionItems)
+      ? rawInspectionItems
       : [];
     const findings = inspectionItems
       .filter(
@@ -133,11 +132,11 @@ export class VrmsRepairReferralsService {
           typeof item === 'object' &&
           item !== null &&
           !Array.isArray(item) &&
+          'status' in item &&
           item.status === 'fail',
       )
       .map((item) => ({
-        checklistItemId:
-          typeof item.id === 'string' ? item.id : '',
+        checklistItemId: typeof item.id === 'string' ? item.id : '',
         label: typeof item.label === 'string' ? item.label : '',
         note: typeof item.note === 'string' ? item.note : '',
       }));
@@ -178,7 +177,7 @@ export class VrmsRepairReferralsService {
         maintenanceScheduleId: schedule.id,
         workOrderNumber: schedule.workOrderNumber,
         status: VmmsRepairReferralStatus.QUEUED,
-        requestPayload: payload as unknown as Prisma.InputJsonValue,
+        requestPayload: payload,
       },
     });
     return { id, created: true };
@@ -506,8 +505,7 @@ export class VrmsRepairReferralsService {
   }
 
   private errorCode(error: unknown): string {
-    if (error instanceof ReferralResponseError)
-      return `http_${error.status}`;
+    if (error instanceof ReferralResponseError) return `http_${error.status}`;
     if (error instanceof HttpException) return `http_${error.getStatus()}`;
     const name = (error as { name?: unknown } | null)?.name;
     if (name === 'TimeoutError' || name === 'AbortError') return 'timeout';

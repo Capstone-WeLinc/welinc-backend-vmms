@@ -27,7 +27,11 @@ import { BmsOperationalHandoffsService } from './bms-operational-handoffs.servic
 
 type ServiceRequest = Request & { service?: ServiceToken };
 type UserRequest = Request & {
-  user: { sub: string; email: string; roles?: Array<{ system: string; role: string }> };
+  user: {
+    sub: string;
+    email: string;
+    roles?: Array<{ system: string; role: string }>;
+  };
 };
 
 @Controller('integrations/bms')
@@ -43,7 +47,12 @@ export class BmsOperationalHandoffsController {
   ) {
     this.assertBms(request);
     response.status(202).setHeader('Cache-Control', 'no-store');
-    return this.handoffs.receive('TRIP_ODOMETER', body.eventId, body.vmmsVehicleId, body as unknown as Record<string, unknown>);
+    return this.handoffs.receive(
+      'TRIP_ODOMETER',
+      body.eventId,
+      body.vmmsVehicleId,
+      body as unknown as Record<string, unknown>,
+    );
   }
 
   @Post('utilization-summaries')
@@ -56,7 +65,9 @@ export class BmsOperationalHandoffsController {
     this.assertBms(request);
     response.status(202).setHeader('Cache-Control', 'no-store');
     return this.handoffs.receive(
-      'UTILIZATION_SUMMARY', body.eventId, body.vmmsVehicleId,
+      'UTILIZATION_SUMMARY',
+      body.eventId,
+      body.vmmsVehicleId,
       body as unknown as Record<string, unknown>,
       { id: body.summaryId, revision: body.revision },
     );
@@ -71,12 +82,20 @@ export class BmsOperationalHandoffsController {
   ) {
     this.assertBms(request);
     response.status(202).setHeader('Cache-Control', 'no-store');
-    return this.handoffs.receive('PRE_TRIP_DEFECT', body.eventId, body.vmmsVehicleId, body as unknown as Record<string, unknown>);
+    return this.handoffs.receive(
+      'PRE_TRIP_DEFECT',
+      body.eventId,
+      body.vmmsVehicleId,
+      body as unknown as Record<string, unknown>,
+    );
   }
 
   private assertBms(request: ServiceRequest) {
     if (request.service?.clientId !== 'bms')
-      throw new ForbiddenException({ code: 'FORBIDDEN', message: 'Only BMS may send operational handoffs.' });
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Only BMS may send operational handoffs.',
+      });
   }
 }
 

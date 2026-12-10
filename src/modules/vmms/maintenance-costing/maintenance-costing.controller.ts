@@ -2,7 +2,10 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  Param,
+  ParseUUIDPipe,
   Post,
   Patch,
   Query,
@@ -31,6 +34,12 @@ import {
 @Roles(UserRole.ADMIN, UserRole.OPERATIONS)
 export class MaintenanceCostingController {
   constructor(private readonly costingService: MaintenanceCostingService) {}
+
+  @Get('thresholds')
+  @Roles(UserRole.ADMIN)
+  getThresholdSettings() {
+    return this.costingService.getThresholdSettings();
+  }
 
   @Get()
   getDashboard(
@@ -113,5 +122,28 @@ export class MaintenanceCostingController {
     @Req() req: { user: MaintenanceCostingActor },
   ) {
     return this.costingService.updateThreshold(body.threshold, req.user);
+  }
+
+  @Patch('thresholds/:vehicleId')
+  @Roles(UserRole.ADMIN)
+  setVehicleThreshold(
+    @Param('vehicleId', new ParseUUIDPipe()) vehicleId: string,
+    @Body() body: UpdateMaintenanceCostingThresholdDto,
+    @Req() req: { user: MaintenanceCostingActor },
+  ) {
+    return this.costingService.setVehicleThreshold(
+      vehicleId,
+      body.threshold,
+      req.user,
+    );
+  }
+
+  @Delete('thresholds/:vehicleId')
+  @Roles(UserRole.ADMIN)
+  clearVehicleThreshold(
+    @Param('vehicleId', new ParseUUIDPipe()) vehicleId: string,
+    @Req() req: { user: MaintenanceCostingActor },
+  ) {
+    return this.costingService.clearVehicleThreshold(vehicleId, req.user);
   }
 }

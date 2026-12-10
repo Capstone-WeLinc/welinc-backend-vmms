@@ -88,7 +88,6 @@ function decodeCursor(
   } catch {
     throw new BadRequestException('Invalid notification cursor.');
   }
-
 }
 
 function afterPosition(position?: CursorPosition) {
@@ -204,7 +203,9 @@ export class NotificationsService {
         source: 'maintenance' as const,
         category: 'MAINTENANCE',
         eventCode:
-          maintenanceEventCodes[item.kind as keyof typeof maintenanceEventCodes] ?? null,
+          maintenanceEventCodes[
+            item.kind as keyof typeof maintenanceEventCodes
+          ] ?? null,
         title:
           maintenanceKinds[item.kind as keyof typeof maintenanceKinds] ??
           'Maintenance update',
@@ -307,53 +308,59 @@ export class NotificationsService {
       throw new BadRequestException('Invalid notification source.');
     }
 
-    const result = source === 'general'
-      ? await this.prisma.notification.updateMany({
-          where: { id: notificationId, userId, isRead: true },
-          data: { isRead: false },
-        })
-      : await this.prisma.maintenanceNotification.updateMany({
-          where: {
-            id: notificationId,
-            userId,
-            readAt: { not: null },
-            schedule: { deletedAt: null, assignedMechanicId: userId },
-          },
-          data: { readAt: null },
-        });
-
-    if (!result.count) {
-      const exists = source === 'general'
-        ? await this.prisma.notification.findFirst({
-            where: { id: notificationId, userId, isRead: false },
-            select: { id: true },
+    const result =
+      source === 'general'
+        ? await this.prisma.notification.updateMany({
+            where: { id: notificationId, userId, isRead: true },
+            data: { isRead: false },
           })
-        : await this.prisma.maintenanceNotification.findFirst({
+        : await this.prisma.maintenanceNotification.updateMany({
             where: {
               id: notificationId,
               userId,
-              readAt: null,
+              readAt: { not: null },
               schedule: { deletedAt: null, assignedMechanicId: userId },
             },
-            select: { id: true },
+            data: { readAt: null },
           });
+
+    if (!result.count) {
+      const exists =
+        source === 'general'
+          ? await this.prisma.notification.findFirst({
+              where: { id: notificationId, userId, isRead: false },
+              select: { id: true },
+            })
+          : await this.prisma.maintenanceNotification.findFirst({
+              where: {
+                id: notificationId,
+                userId,
+                readAt: null,
+                schedule: { deletedAt: null, assignedMechanicId: userId },
+              },
+              select: { id: true },
+            });
       if (!exists) throw new NotFoundException('Notification not found.');
     }
 
-    const [generalTotal, generalUnread, maintenanceTotal, maintenanceUnread] = await Promise.all([
-      this.prisma.notification.count({ where: { userId } }),
-      this.prisma.notification.count({ where: { userId, isRead: false } }),
-      this.prisma.maintenanceNotification.count({
-        where: { userId, schedule: { deletedAt: null, assignedMechanicId: userId } },
-      }),
-      this.prisma.maintenanceNotification.count({
-        where: {
-          userId,
-          readAt: null,
-          schedule: { deletedAt: null, assignedMechanicId: userId },
-        },
-      }),
-    ]);
+    const [generalTotal, generalUnread, maintenanceTotal, maintenanceUnread] =
+      await Promise.all([
+        this.prisma.notification.count({ where: { userId } }),
+        this.prisma.notification.count({ where: { userId, isRead: false } }),
+        this.prisma.maintenanceNotification.count({
+          where: {
+            userId,
+            schedule: { deletedAt: null, assignedMechanicId: userId },
+          },
+        }),
+        this.prisma.maintenanceNotification.count({
+          where: {
+            userId,
+            readAt: null,
+            schedule: { deletedAt: null, assignedMechanicId: userId },
+          },
+        }),
+      ]);
     return {
       updated: result.count,
       counts: {
@@ -431,9 +438,11 @@ export class NotificationsService {
   }
 
   async getPreferences(userId: string) {
-    const preferences = await this.prisma.vmmsNotificationPreference.findUnique({
-      where: { userId },
-    });
+    const preferences = await this.prisma.vmmsNotificationPreference.findUnique(
+      {
+        where: { userId },
+      },
+    );
     const pushDevices = await this.prisma.vmmsPushDevice.count({
       where: { userId },
     });

@@ -92,7 +92,7 @@ export class SettingsCatalogService {
         key: maintenanceCostKey,
         label: 'Maintenance cost threshold',
         description:
-          'Total maintenance cost amount used to flag high-cost vehicles.',
+          'Fleet default for high-cost flags; a vehicle-specific override takes precedence.',
         unit: 'PHP',
         valueType: 'decimal',
         defaultValue: null,
@@ -110,11 +110,7 @@ export class SettingsCatalogService {
     ];
   }
 
-  async updateCatalog(
-    key: string,
-    value: number,
-    actor: SettingsCatalogActor,
-  ) {
+  async updateCatalog(key: string, value: number, actor: SettingsCatalogActor) {
     this.requireAdmin(actor);
 
     if (!Number.isFinite(value)) {

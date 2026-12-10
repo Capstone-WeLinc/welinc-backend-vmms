@@ -17,7 +17,7 @@ export type ParsedFuelImportRow = {
 
 const MAX_IMPORT_ROWS = 1000;
 const SUMMARY_ROW_LABEL =
-  /^\s*(?:grand\s+total|sub\s*total|less\s+amount|total(?:\s+(?:amount(?:\s+(?:to\s+be\s+paid|payable|due|to\s+pay))?|to\s+be\s+paid|payable|due|lit(?:er|re)s?|quantity|volume|fuel))?|amount\s+(?:to\s+be\s+paid|payable|due|to\s+pay))(?:\s*[:\-]?\s*(?:php|p|₱)?\s*[\d,.()\-]+)?\s*[:\-]?\s*$/i;
+  /^\s*(?:grand\s+total|sub\s*total|less\s+amount|total(?:\s+(?:amount(?:\s+(?:to\s+be\s+paid|payable|due|to\s+pay))?|to\s+be\s+paid|payable|due|lit(?:er|re)s?|quantity|volume|fuel))?|amount\s+(?:to\s+be\s+paid|payable|due|to\s+pay))(?:\s*[:-]?\s*(?:php|p|₱)?\s*[\d,.()-]+)?\s*[:-]?\s*$/i;
 const HEADER_ALIASES = {
   date: ['date', 'transaction date'],
   plateNumber: ['plate no', 'plate number', 'plate'],
@@ -45,7 +45,15 @@ function cellValue(value: ExcelJS.CellValue): unknown {
 function text(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (value instanceof Date) return dateText(value);
-  return String(value).trim();
+  if (typeof value === 'string') return value.trim();
+  if (
+    typeof value === 'number' ||
+    typeof value === 'bigint' ||
+    typeof value === 'boolean'
+  ) {
+    return String(value).trim();
+  }
+  return '';
 }
 
 function dateText(date: Date): string {
@@ -86,27 +94,38 @@ function parseDate(value: unknown): string {
   }
   const raw = text(value);
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw);
-  if (iso)
-    return datePartsText(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  if (iso) return datePartsText(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(raw);
   if (slash) {
-    const year = Number(slash[3]) < 100
-      ? Number(slash[3]) + (Number(slash[3]) < 70 ? 2000 : 1900)
-      : Number(slash[3]);
+    const year =
+      Number(slash[3]) < 100
+        ? Number(slash[3]) + (Number(slash[3]) < 70 ? 2000 : 1900)
+        : Number(slash[3]);
     return datePartsText(year, Number(slash[2]), Number(slash[1]));
   }
   const named = /^(\d{1,2})[-\s]([a-z]{3,})[-\s,](\d{2,4})$/i.exec(raw);
   if (named) {
     const months = [
-      'jan', 'feb', 'mar', 'apr', 'may', 'jun',
-      'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+      'jan',
+      'feb',
+      'mar',
+      'apr',
+      'may',
+      'jun',
+      'jul',
+      'aug',
+      'sep',
+      'oct',
+      'nov',
+      'dec',
     ];
     const month = months.indexOf(named[2].slice(0, 3).toLowerCase());
     if (month >= 0) {
       const shortYear = Number(named[3]);
-      const year = shortYear < 100
-        ? shortYear + (shortYear < 70 ? 2000 : 1900)
-        : shortYear;
+      const year =
+        shortYear < 100
+          ? shortYear + (shortYear < 70 ? 2000 : 1900)
+          : shortYear;
       return datePartsText(year, month + 1, Number(named[1]));
     }
   }
@@ -114,8 +133,7 @@ function parseDate(value: unknown): string {
 }
 
 function parseNumber(value: unknown): number | null {
-  if (typeof value === 'number')
-    return Number.isFinite(value) ? value : null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   const raw = text(value).replace(/[₱,\s]/g, '');
   if (!raw) return null;
   const parsed = Number(raw);
@@ -123,7 +141,9 @@ function parseNumber(value: unknown): number | null {
 }
 
 function normalizeHeader(value: unknown): string {
-  return text(value).toLowerCase().replace(/[^a-z0-9]/g, '');
+  return text(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
 }
 
 function isPlateNumber(value: string): boolean {
@@ -141,17 +161,28 @@ function isSummaryRow(row: ExcelJS.Row): boolean {
 function headerColumns(
   worksheet: ExcelJS.Worksheet,
 ): { rowNumber: number; columns: Partial<Record<Column, number>> } | null {
-  for (let rowNumber = 1; rowNumber <= Math.min(worksheet.rowCount, 40); rowNumber++) {
+  for (
+    let rowNumber = 1;
+    rowNumber <= Math.min(worksheet.rowCount, 40);
+    rowNumber++
+  ) {
     const row = worksheet.getRow(rowNumber);
     const columns: Partial<Record<Column, number>> = {};
     for (let column = 1; column <= worksheet.columnCount; column++) {
       const header = normalizeHeader(cellValue(row.getCell(column).value));
-      for (const [field, aliases] of Object.entries(HEADER_ALIASES) as Array<[Column, readonly string[]]>) {
+      for (const [field, aliases] of Object.entries(HEADER_ALIASES) as Array<
+        [Column, readonly string[]]
+      >) {
         if (aliases.some((alias) => normalizeHeader(alias) === header))
           columns[field] = column;
       }
     }
-    if (columns.date && columns.plateNumber && columns.liters && columns.pricePerLiter)
+    if (
+      columns.date &&
+      columns.plateNumber &&
+      columns.liters &&
+      columns.pricePerLiter
+    )
       return { rowNumber, columns };
   }
   return null;
@@ -165,7 +196,9 @@ export async function parseFuelImportWorkbook(
     workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(buffer as never);
   } catch {
-    throw new BadRequestException('Upload a readable .xlsx fuel statement workbook.');
+    throw new BadRequestException(
+      'Upload a readable .xlsx fuel statement workbook.',
+    );
   }
 
   const rows: ParsedFuelImportRow[] = [];
@@ -176,14 +209,22 @@ export async function parseFuelImportWorkbook(
       let hasValues = false;
       worksheet.eachRow({ includeEmpty: false }, (row) => {
         row.eachCell({ includeEmpty: false }, (cell) => {
-          if (cell.value !== null && cell.value !== undefined && cell.value !== '')
+          if (
+            cell.value !== null &&
+            cell.value !== undefined &&
+            cell.value !== ''
+          )
             hasValues = true;
         });
       });
       if (hasValues) skippedSheets.push(worksheet.name);
       continue;
     }
-    for (let rowNumber = header.rowNumber + 1; rowNumber <= worksheet.rowCount; rowNumber++) {
+    for (
+      let rowNumber = header.rowNumber + 1;
+      rowNumber <= worksheet.rowCount;
+      rowNumber++
+    ) {
       const row = worksheet.getRow(rowNumber);
       if (isSummaryRow(row)) continue;
       const value = (column: Column) => {
@@ -203,13 +244,11 @@ export async function parseFuelImportWorkbook(
         liters > 0 &&
         pricePerLiter !== null &&
         pricePerLiter > 0;
-      if (
-        !(
-          (validPlate && date) ||
-          (validPlate && hasNumericMeasurement) ||
-          (date && hasFuelAmounts)
-        )
-      )
+      if (!(
+        (validPlate && date) ||
+        (validPlate && hasNumericMeasurement) ||
+        (date && hasFuelAmounts)
+      ))
         continue;
 
       rows.push({

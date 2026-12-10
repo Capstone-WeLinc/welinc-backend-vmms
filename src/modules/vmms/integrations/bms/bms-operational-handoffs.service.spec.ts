@@ -10,9 +10,11 @@ describe('BmsOperationalHandoffsService', () => {
     $queryRaw: jest.fn(),
     vehicle: { findFirst: jest.fn() },
     vmmsPerson: {
-      findMany: jest.fn().mockResolvedValue([
-        { authUserId: 'ops-user', roles: ['OPERATIONS'], temporaryRoles: [] },
-      ]),
+      findMany: jest
+        .fn()
+        .mockResolvedValue([
+          { authUserId: 'ops-user', roles: ['OPERATIONS'], temporaryRoles: [] },
+        ]),
     },
     notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
     bmsOperationalHandoff: {
@@ -58,8 +60,18 @@ describe('BmsOperationalHandoffsService', () => {
 
   it('stores completed-trip readings as pending evidence without updating the master', async () => {
     await expect(
-      service.receive('TRIP_ODOMETER', event.eventId, event.vmmsVehicleId, event),
-    ).resolves.toEqual({ accepted: true, duplicate: false, id: 'handoff-1', status: 'PENDING' });
+      service.receive(
+        'TRIP_ODOMETER',
+        event.eventId,
+        event.vmmsVehicleId,
+        event,
+      ),
+    ).resolves.toEqual({
+      accepted: true,
+      duplicate: false,
+      id: 'handoff-1',
+      status: 'PENDING',
+    });
     expect(tx.bmsOperationalHandoff.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ handoffType: 'TRIP_ODOMETER' }),
       select: { id: true, status: true },
@@ -68,8 +80,17 @@ describe('BmsOperationalHandoffsService', () => {
   });
 
   it('returns an exact event retry as a duplicate and rejects changed content', async () => {
-    const first = await service.receive('TRIP_ODOMETER', event.eventId, event.vmmsVehicleId, event);
-    const hash = (tx.bmsOperationalHandoff.create.mock.calls[0][0].data as { payloadHash: string }).payloadHash;
+    const first = await service.receive(
+      'TRIP_ODOMETER',
+      event.eventId,
+      event.vmmsVehicleId,
+      event,
+    );
+    const hash = (
+      tx.bmsOperationalHandoff.create.mock.calls[0][0].data as {
+        payloadHash: string;
+      }
+    ).payloadHash;
     tx.bmsOperationalHandoff.findUnique.mockResolvedValue({
       id: 'handoff-1',
       eventId: event.eventId,
@@ -79,10 +100,22 @@ describe('BmsOperationalHandoffsService', () => {
       status: 'PENDING',
     });
     await expect(
-      service.receive('TRIP_ODOMETER', event.eventId, event.vmmsVehicleId, event),
-    ).resolves.toMatchObject({ accepted: true, duplicate: true, id: 'handoff-1' });
+      service.receive(
+        'TRIP_ODOMETER',
+        event.eventId,
+        event.vmmsVehicleId,
+        event,
+      ),
+    ).resolves.toMatchObject({
+      accepted: true,
+      duplicate: true,
+      id: 'handoff-1',
+    });
     await expect(
-      service.receive('TRIP_ODOMETER', event.eventId, event.vmmsVehicleId, { ...event, odometerKm: 5001 }),
+      service.receive('TRIP_ODOMETER', event.eventId, event.vmmsVehicleId, {
+        ...event,
+        odometerKm: 5001,
+      }),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(first).toMatchObject({ accepted: true, duplicate: false });
   });
@@ -96,10 +129,21 @@ describe('BmsOperationalHandoffsService', () => {
       status: 'PENDING',
     });
     tx.bmsOperationalHandoff.updateMany.mockResolvedValue({ count: 1 });
-    tx.bmsOperationalHandoff.findUnique.mockResolvedValue({ id: 'handoff-1', status: 'CONFIRMED' });
-    const actor = { sub: '8da72728-b06e-4475-945e-2cf3c99a996e', email: 'ops@example.test' };
+    tx.bmsOperationalHandoff.findUnique.mockResolvedValue({
+      id: 'handoff-1',
+      status: 'CONFIRMED',
+    });
+    const actor = {
+      sub: '8da72728-b06e-4475-945e-2cf3c99a996e',
+      email: 'ops@example.test',
+    };
 
-    await service.decide('handoff-1', 'CONFIRMED', 'Reviewed trip closeout.', actor);
+    await service.decide(
+      'handoff-1',
+      'CONFIRMED',
+      'Reviewed trip closeout.',
+      actor,
+    );
 
     expect(vehicles.applyOdometerEvidenceInTransaction).toHaveBeenCalledWith(
       tx,
@@ -107,9 +151,14 @@ describe('BmsOperationalHandoffsService', () => {
       event.odometerKm,
       actor,
     );
-    expect(tx.bmsOperationalHandoff.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'handoff-1', status: 'PENDING' },
-      data: expect.objectContaining({ status: 'CONFIRMED', reviewedById: actor.sub }),
-    }));
+    expect(tx.bmsOperationalHandoff.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'handoff-1', status: 'PENDING' },
+        data: expect.objectContaining({
+          status: 'CONFIRMED',
+          reviewedById: actor.sub,
+        }),
+      }),
+    );
   });
 });

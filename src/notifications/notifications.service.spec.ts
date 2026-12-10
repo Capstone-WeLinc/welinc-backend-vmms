@@ -30,7 +30,9 @@ describe('NotificationsService inbox', () => {
       prisma,
       service: new NotificationsService(
         prisma as unknown as PrismaService,
-        { isConfigured: false } as unknown as import('../shared/mail.service').MailService,
+        {
+          isConfigured: false,
+        } as unknown as import('../shared/mail.service').MailService,
       ),
     };
   };
@@ -116,7 +118,9 @@ describe('NotificationsService inbox', () => {
     expect(prisma.notification.findMany.mock.calls[0][0].where).toEqual(
       expect.objectContaining({ userId }),
     );
-    expect(prisma.maintenanceNotification.findMany.mock.calls[0][0].where).toEqual(
+    expect(
+      prisma.maintenanceNotification.findMany.mock.calls[0][0].where,
+    ).toEqual(
       expect.objectContaining({
         userId,
         schedule: { deletedAt: null, assignedMechanicId: userId },

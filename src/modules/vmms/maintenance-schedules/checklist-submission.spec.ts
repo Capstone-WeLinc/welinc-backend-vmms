@@ -340,13 +340,7 @@ describe('inspection return workflow', () => {
 
   it('does not allow the mechanic to issue the chief mechanic return action', () => {
     expect(() =>
-      applyWorkOrderWorkflow(
-        reviewSchedule,
-        {},
-        'RETURN',
-        actor,
-        assigned,
-      ),
+      applyWorkOrderWorkflow(reviewSchedule, {}, 'RETURN', actor, assigned),
     ).toThrow('Only the assigned chief mechanic can approve completion.');
   });
 });

@@ -56,9 +56,7 @@ describe('Admin maintenance-log cancellation', () => {
       },
       $queryRaw: jest
         .fn()
-        .mockResolvedValue([
-          { id: 'vehicle-1', status: 'UNDER_MAINTENANCE' },
-        ]),
+        .mockResolvedValue([{ id: 'vehicle-1', status: 'UNDER_MAINTENANCE' }]),
       $transaction: jest
         .fn()
         .mockImplementation((callback) => callback(prisma)),

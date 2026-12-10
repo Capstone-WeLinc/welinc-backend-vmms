@@ -80,8 +80,16 @@ describe('MaintenancePredictionsService', () => {
   it('uses valid fuel odometer readings when master odometer audit history is sparse', async () => {
     const now = new Date();
     const fuelRows = [
-      { vehicleId, odometer: 800, entryDate: new Date(now.getTime() - 60 * 86_400_000) },
-      { vehicleId, odometer: 1000, entryDate: new Date(now.getTime() - 30 * 86_400_000) },
+      {
+        vehicleId,
+        odometer: 800,
+        entryDate: new Date(now.getTime() - 60 * 86_400_000),
+      },
+      {
+        vehicleId,
+        odometer: 1000,
+        entryDate: new Date(now.getTime() - 30 * 86_400_000),
+      },
       { vehicleId, odometer: 1200, entryDate: now },
     ];
     const service = createService([], fuelRows);
@@ -98,9 +106,21 @@ describe('MaintenancePredictionsService', () => {
 
   it('omits stale history whose latest reading differs from master odometer', async () => {
     const service = createService([
-      { vehicleId, newValue: '700', createdAt: new Date('2026-10-01T08:00:00Z') },
-      { vehicleId, newValue: '800', createdAt: new Date('2026-10-15T08:00:00Z') },
-      { vehicleId, newValue: '900', createdAt: new Date('2026-11-01T08:00:00Z') },
+      {
+        vehicleId,
+        newValue: '700',
+        createdAt: new Date('2026-10-01T08:00:00Z'),
+      },
+      {
+        vehicleId,
+        newValue: '800',
+        createdAt: new Date('2026-10-15T08:00:00Z'),
+      },
+      {
+        vehicleId,
+        newValue: '900',
+        createdAt: new Date('2026-11-01T08:00:00Z'),
+      },
     ]);
 
     await expect(service.list()).resolves.toEqual([]);
@@ -108,9 +128,21 @@ describe('MaintenancePredictionsService', () => {
 
   it('omits non-increasing audit history', async () => {
     const service = createService([
-      { vehicleId, newValue: '1000', createdAt: new Date('2026-10-01T08:00:00Z') },
-      { vehicleId, newValue: '900', createdAt: new Date('2026-10-15T08:00:00Z') },
-      { vehicleId, newValue: '1000', createdAt: new Date('2026-11-01T08:00:00Z') },
+      {
+        vehicleId,
+        newValue: '1000',
+        createdAt: new Date('2026-10-01T08:00:00Z'),
+      },
+      {
+        vehicleId,
+        newValue: '900',
+        createdAt: new Date('2026-10-15T08:00:00Z'),
+      },
+      {
+        vehicleId,
+        newValue: '1000',
+        createdAt: new Date('2026-11-01T08:00:00Z'),
+      },
     ]);
 
     await expect(service.list()).resolves.toEqual([]);
@@ -118,8 +150,16 @@ describe('MaintenancePredictionsService', () => {
 
   it('omits histories with fewer than three readings', async () => {
     const service = createService([
-      { vehicleId, newValue: '900', createdAt: new Date('2026-10-15T08:00:00Z') },
-      { vehicleId, newValue: '1000', createdAt: new Date('2026-11-24T08:00:00Z') },
+      {
+        vehicleId,
+        newValue: '900',
+        createdAt: new Date('2026-10-15T08:00:00Z'),
+      },
+      {
+        vehicleId,
+        newValue: '1000',
+        createdAt: new Date('2026-11-24T08:00:00Z'),
+      },
     ]);
 
     await expect(service.list()).resolves.toEqual([]);
@@ -127,9 +167,21 @@ describe('MaintenancePredictionsService', () => {
 
   it('omits malformed odometer audit values', async () => {
     const service = createService([
-      { vehicleId, newValue: 'invalid', createdAt: new Date('2026-10-01T08:00:00Z') },
-      { vehicleId, newValue: '900', createdAt: new Date('2026-10-15T08:00:00Z') },
-      { vehicleId, newValue: '1000', createdAt: new Date('2026-11-24T08:00:00Z') },
+      {
+        vehicleId,
+        newValue: 'invalid',
+        createdAt: new Date('2026-10-01T08:00:00Z'),
+      },
+      {
+        vehicleId,
+        newValue: '900',
+        createdAt: new Date('2026-10-15T08:00:00Z'),
+      },
+      {
+        vehicleId,
+        newValue: '1000',
+        createdAt: new Date('2026-11-24T08:00:00Z'),
+      },
     ]);
 
     await expect(service.list()).resolves.toEqual([]);

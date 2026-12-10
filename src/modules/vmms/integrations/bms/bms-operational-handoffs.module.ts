@@ -9,7 +9,10 @@ import { BmsOperationalHandoffsService } from './bms-operational-handoffs.servic
 
 @Module({
   imports: [SharedModule, VehiclesModule],
-  controllers: [BmsOperationalHandoffsController, BmsOperationalHandoffsReviewController],
+  controllers: [
+    BmsOperationalHandoffsController,
+    BmsOperationalHandoffsReviewController,
+  ],
   providers: [BmsOperationalHandoffsService],
 })
 export class BmsOperationalHandoffsModule {}

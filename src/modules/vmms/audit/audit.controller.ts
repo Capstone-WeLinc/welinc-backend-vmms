@@ -9,11 +9,7 @@ import { PrismaService } from '../../../shared/prisma.service';
 type BusinessAuditRecord = {
   id: string;
   source: 'business';
-  category:
-    | 'vehicle'
-    | 'fuel'
-    | 'maintenance_schedule'
-    | 'maintenance_costing';
+  category: 'vehicle' | 'fuel' | 'maintenance_schedule' | 'maintenance_costing';
   actor: string;
   action: string;
   entity: string;

@@ -51,10 +51,7 @@ describe('Business audit API authorization', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [AuditController],
-      providers: [
-        RolesGuard,
-        { provide: PrismaService, useValue: prisma },
-      ],
+      providers: [RolesGuard, { provide: PrismaService, useValue: prisma }],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({
@@ -117,22 +114,23 @@ describe('Business audit API authorization', () => {
         details: '2026-06-01 to 2026-06-30 · Truck ABC123',
       }),
     );
-    expect(JSON.stringify(response.body.records)).not.toMatch(/totalCost|revenue|profit/);
+    expect(JSON.stringify(response.body.records)).not.toMatch(
+      /totalCost|revenue|profit/,
+    );
   });
 
-  it.each([
-    UserRole.OPERATIONS,
-    UserRole.CHIEF_MECHANIC,
-    UserRole.MECHANIC,
-  ])('denies %s before reading business audit records', async (role) => {
-    asRole(role);
+  it.each([UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC, UserRole.MECHANIC])(
+    'denies %s before reading business audit records',
+    async (role) => {
+      asRole(role);
 
-    await request(app.getHttpServer())
-      .get('/vmms/audit-logs/business')
-      .expect(403);
+      await request(app.getHttpServer())
+        .get('/vmms/audit-logs/business')
+        .expect(403);
 
-    expect(
-      auditQueries.every((query) => query.mock.calls.length === 0),
-    ).toBe(true);
-  });
+      expect(auditQueries.every((query) => query.mock.calls.length === 0)).toBe(
+        true,
+      );
+    },
+  );
 });
