@@ -222,6 +222,7 @@ export class BmsMaintenanceHoldsService {
     holdId: string,
     schedule: { id: string; workOrderNumber: string },
   ) {
+    await this.supersedeUnresolvedAcquisitions(tx, schedule.id);
     const hold = await tx.bmsMaintenanceHold.findFirst({ where: { holdId } });
     if (!hold)
       throw new Error('Cannot queue BMS confirmation for an unknown hold.');
@@ -233,6 +234,54 @@ export class BmsMaintenanceHoldsService {
         holdId,
         workOrderNumber: schedule.workOrderNumber,
         maintenanceScheduleId: schedule.id,
+      },
+    });
+  }
+
+  async queueAcquireHold(
+    tx: Prisma.TransactionClient,
+    input: {
+      scheduleId: string;
+      vehicleId: string;
+      vehiclePlate: string;
+      startDate: string;
+      endDate: string;
+      requestId: string;
+      workOrderNumber: string;
+    },
+  ) {
+    await this.supersedeUnresolvedAcquisitions(tx, input.scheduleId);
+    const hold = await tx.bmsMaintenanceHold.upsert({
+      where: { holdRequestId: input.requestId },
+      create: {
+        holdRequestId: input.requestId,
+        scheduleId: input.scheduleId,
+        vehicleId: input.vehicleId,
+        startDate: new Date(`${input.startDate}T00:00:00.000Z`),
+        endDate: new Date(`${input.endDate}T00:00:00.000Z`),
+        status: 'NEEDS_REVIEW',
+        lastErrorCode: 'bms_unavailable',
+      },
+      update: {},
+    });
+    const eventId = randomUUID();
+    const eventVersion = await this.nextEventVersion(tx, input.scheduleId);
+    return tx.bmsMaintenanceEvent.create({
+      data: {
+        eventId,
+        scheduleId: input.scheduleId,
+        holdId: hold.id,
+        eventVersion,
+        eventType: 'ACQUIRE_HOLD',
+        payload: {
+          holdRequestId: input.requestId,
+          vmmsVehicleId: input.vehicleId,
+          vehiclePlate: input.vehiclePlate,
+          maintenanceScheduleId: input.scheduleId,
+          startDate: input.startDate,
+          endDate: input.endDate,
+          workOrderNumber: input.workOrderNumber,
+        },
       },
     });
   }
@@ -260,6 +309,7 @@ export class BmsMaintenanceHoldsService {
       workOrderNumber: string;
     },
   ) {
+    await this.supersedeUnresolvedAcquisitions(tx, input.scheduleId);
     const eventId = randomUUID();
     const eventVersion = await this.nextEventVersion(tx, input.scheduleId);
     const occurredAt = new Date();
@@ -284,7 +334,12 @@ export class BmsMaintenanceHoldsService {
 
   async listIssues() {
     const events = await this.prisma.bmsMaintenanceEvent.findMany({
-      where: { status: { in: ['FAILED', 'NEEDS_REVIEW'] } },
+      where: {
+        OR: [
+          { status: { in: ['FAILED', 'NEEDS_REVIEW'] } },
+          { eventType: 'ACQUIRE_HOLD', status: 'PENDING' },
+        ],
+      },
       orderBy: [{ createdAt: 'asc' }, { eventVersion: 'asc' }],
       take: 100,
       include: { hold: true },
@@ -325,7 +380,7 @@ export class BmsMaintenanceHoldsService {
       });
       if (
         !event ||
-        event.eventType !== 'CONFIRM_HOLD' ||
+        !['CONFIRM_HOLD', 'ACQUIRE_HOLD'].includes(event.eventType) ||
         event.status !== 'NEEDS_REVIEW' ||
         event.lastErrorCode !== 'conflicts_after_hold_expiry' ||
         !event.holdId
@@ -372,7 +427,7 @@ export class BmsMaintenanceHoldsService {
           await this.markSent(event);
         } catch (error) {
           if (
-            event.eventType === 'CONFIRM_HOLD' &&
+            ['CONFIRM_HOLD', 'ACQUIRE_HOLD'].includes(event.eventType) &&
             error instanceof BmsResponseError &&
             error.status === 410
           ) {
@@ -441,6 +496,23 @@ export class BmsMaintenanceHoldsService {
     });
   }
 
+  private async supersedeUnresolvedAcquisitions(
+    tx: Prisma.TransactionClient,
+    scheduleId: string,
+  ) {
+    await tx.bmsMaintenanceEvent.updateMany({
+      where: {
+        scheduleId,
+        eventType: 'ACQUIRE_HOLD',
+        status: { in: ['PENDING', 'FAILED', 'NEEDS_REVIEW'] },
+      },
+      data: {
+        status: 'SUPERSEDED',
+        lastErrorCode: 'superseded_by_schedule_change',
+      },
+    });
+  }
+
   private async nextEventVersion(
     tx: Prisma.TransactionClient,
     scheduleId: string,
@@ -497,6 +569,30 @@ export class BmsMaintenanceHoldsService {
         ),
       );
     }
+    if (event.eventType === 'ACQUIRE_HOLD') {
+      const acquired = await this.requestHold(
+        {
+          scheduleId: String(payload.maintenanceScheduleId),
+          vehicleId: String(payload.vmmsVehicleId),
+          vehiclePlate: String(payload.vehiclePlate),
+          startDate: String(payload.startDate),
+          endDate: String(payload.endDate),
+        },
+        String(payload.holdRequestId),
+      );
+      await this.maintenanceTokens.withToken((token) =>
+        this.request(
+          `/bms/integrations/vmms/maintenance-holds/${encodeURIComponent(acquired.hold.holdId!)}/confirm`,
+          token,
+          'POST',
+          {
+            workOrderNumber: payload.workOrderNumber,
+            maintenanceScheduleId: payload.maintenanceScheduleId,
+          },
+        ),
+      );
+      return;
+    }
     const holdId = typeof payload.holdId === 'string' ? payload.holdId : '';
     const suffix = event.eventType === 'CONFIRM_HOLD' ? 'confirm' : 'release';
     const body =
@@ -526,7 +622,7 @@ export class BmsMaintenanceHoldsService {
         where: { id: event.id, status: 'PENDING' },
         data: { status: 'SENT', sentAt: new Date(), lastErrorCode: null },
       });
-      if (event.holdId && event.eventType === 'CONFIRM_HOLD') {
+      if (event.holdId && ['CONFIRM_HOLD', 'ACQUIRE_HOLD'].includes(event.eventType)) {
         await tx.bmsMaintenanceHold.updateMany({
           where: { id: event.holdId },
           data: {
@@ -591,31 +687,6 @@ export class BmsMaintenanceHoldsService {
         },
         event.eventId,
       );
-      if (conflicts.length) {
-        await this.prisma.$transaction(async (tx) => {
-          await tx.bmsMaintenanceEvent.update({
-            where: { id: event.id },
-            data: {
-              status: 'NEEDS_REVIEW',
-              holdId: hold.id,
-              payload: {
-                ...(event.payload as Record<string, unknown>),
-                holdId: hold.holdId,
-              },
-              lastErrorCode: 'conflicts_after_hold_expiry',
-            },
-          });
-          await tx.bmsMaintenanceHold.update({
-            where: { id: oldHold.id },
-            data: { status: 'EXPIRED' },
-          });
-          await tx.bmsMaintenanceHold.update({
-            where: { id: hold.id },
-            data: { status: 'NEEDS_REVIEW' },
-          });
-        });
-        return false;
-      }
       await this.prisma.$transaction(async (tx) => {
         const payload = event.payload as Record<string, unknown>;
         const queued = await this.queueEvent(tx, {
@@ -634,7 +705,7 @@ export class BmsMaintenanceHoldsService {
         });
         if (conflicts.length)
           this.logger.warn(
-            `BMS hold ${hold.holdId} was reacquired with ${conflicts.length} conflicting trip(s); confirmation is queued for Operations review.`,
+            `BMS hold ${hold.holdId} was reacquired with ${conflicts.length} conflicting trip(s); confirmation is queued so BMS can reschedule them around maintenance.`,
           );
         return queued;
       });
@@ -680,10 +751,26 @@ export class BmsMaintenanceHoldsService {
   }
 
   private async recordFailure(
-    event: { id: string; createdAt: Date },
+    event: {
+      id: string;
+      createdAt: Date;
+      eventType: string;
+      holdId: string | null;
+    },
     error: unknown,
   ) {
-    const code = this.errorCode(error);
+    const rejectedAcquisition =
+      event.eventType === 'ACQUIRE_HOLD' && error instanceof ConflictException;
+    const response =
+      rejectedAcquisition && error instanceof ConflictException
+        ? error.getResponse()
+        : null;
+    const rejectionCode =
+      response && typeof response === 'object' && 'code' in response &&
+      typeof response.code === 'string'
+        ? response.code
+        : 'bms_hold_rejected';
+    const code = rejectedAcquisition ? rejectionCode : this.errorCode(error);
     const responseStatus =
       error instanceof BmsResponseError ? error.status : null;
     const permanentClientError =
@@ -691,8 +778,9 @@ export class BmsMaintenanceHoldsService {
       responseStatus >= 400 &&
       responseStatus < 500 &&
       ![401, 403, 408, 429].includes(responseStatus);
-    const status =
-      permanentClientError ||
+    const status = rejectedAcquisition
+      ? 'NEEDS_REVIEW'
+      : permanentClientError ||
       Date.now() - event.createdAt.getTime() >= MAX_RETRY_AGE_MS
         ? 'FAILED'
         : 'PENDING';
@@ -712,13 +800,23 @@ export class BmsMaintenanceHoldsService {
         nextAttemptAt: new Date(Date.now() + delay * 1000),
       },
     });
+    if (rejectedAcquisition && event.holdId) {
+      await this.prisma.bmsMaintenanceHold.updateMany({
+        where: { id: event.holdId },
+        data: { status: 'NEEDS_REVIEW', lastErrorCode: code },
+      });
+    }
     if (status === 'FAILED')
       this.logger.error(
         `BMS maintenance event ${event.id} failed after 24 hours (${code}).`,
       );
-    else
+    else if (status === 'PENDING')
       this.logger.warn(
         `BMS maintenance event ${event.id} failed (${code}); retrying in ${delay}s.`,
+      );
+    else
+      this.logger.warn(
+        `BMS maintenance event ${event.id} needs review (${code}); the VMMS schedule remains saved.`,
       );
   }
 
