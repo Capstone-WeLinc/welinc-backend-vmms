@@ -98,7 +98,7 @@ describe('Maintenance schedule extensions', () => {
     service = new MaintenanceSchedulesService(prisma as PrismaService);
   });
 
-  it('creates a request and its audit event in one transaction', async () => {
+  it('creates a reason-only request and its audit event in one transaction', async () => {
     const result = await service.requestExtension(
       scheduleId,
       { reason: ' Part delivery delay ' },
@@ -117,8 +117,6 @@ describe('Maintenance schedule extensions', () => {
         data: expect.objectContaining({
           scheduleId,
           actorId: mechanic.sub,
-          requestedDueDate: null,
-          approvedDueDate: null,
           reason: 'Part delivery delay',
         }),
       }),

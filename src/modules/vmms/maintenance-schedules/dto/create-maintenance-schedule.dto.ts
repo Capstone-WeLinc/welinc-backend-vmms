@@ -23,19 +23,6 @@ import {
 import { Type } from 'class-transformer';
 
 export class CreateMaintenanceScheduleDto {
-  @IsOptional()
-  @IsUUID()
-  bmsScheduleId?: string;
-
-  @IsOptional()
-  @IsUUID()
-  bmsHoldRequestId?: string;
-
-  @IsOptional()
-  @IsString()
-  @Matches(/^[a-f0-9]{64}$/i)
-  bmsConflictAcknowledgement?: string;
-
   @IsEnum(MaintenancePriority)
   @IsOptional()
   priority?: MaintenancePriority;

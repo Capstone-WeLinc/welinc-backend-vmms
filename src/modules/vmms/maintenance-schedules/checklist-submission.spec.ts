@@ -145,10 +145,10 @@ describe('checklist completion requirement', () => {
     );
   });
 
-  it('still requires parts details for Changed items', () => {
+  it('requires photos, but not parts details, for Changed items', () => {
     const executionItems = [checked[0], { ...checked[1], status: 'changed' }];
     expect(rejection(executionItems).message).toMatch(
-      /parts, quantity, cost and photos/,
+      /Upload a photo for each changed item/,
     );
     const result = applyWorkOrderWorkflow(
       schedule,
@@ -156,9 +156,6 @@ describe('checklist completion requirement', () => {
         executionItems,
         partDetails: {
           brakes: {
-            partsUsed: 'Brake pads',
-            quantity: 1,
-            materialCost: 500,
             attachments: [{ name: 'photo.jpg' }],
           },
         },
@@ -556,7 +553,7 @@ describe('submission through MaintenanceSchedulesService', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           odometerReading: 12345,
-          partsCost: 250,
+          partsCost: null,
         }),
       }),
     );
