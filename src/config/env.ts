@@ -37,6 +37,11 @@ export const envSchema = z.object({
   PORTAL_URL: url,
   AUTH_PUBLIC_URL: url,
   API_PUBLIC_URL: url,
+  SMTP_HOST: z.preprocess(blank, z.string().trim().optional()),
+  SMTP_PORT: integer(587, 1, 65535),
+  SMTP_USER: z.preprocess(blank, z.string().trim().optional()),
+  SMTP_PASS: z.preprocess(blank, z.string().optional()),
+  SMTP_FROM: z.preprocess(blank, z.string().trim().optional()),
   SESSION_COOKIE_SECURE: z
     .preprocess(blank, z.enum(['true', 'false']).default('false'))
     .transform((value) => value === 'true'),
@@ -101,6 +106,26 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   ) {
     throw new Error(
       'Environment check failed:\n  AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT is required when AZURE_DOCUMENT_INTELLIGENCE_KEY is configured',
+    );
+  }
+  if (Boolean(parsed.data.SMTP_USER) !== Boolean(parsed.data.SMTP_PASS)) {
+    throw new Error(
+      'Environment check failed:\n  SMTP_USER and SMTP_PASS must be configured together',
+    );
+  }
+  if ((parsed.data.SMTP_USER || parsed.data.SMTP_PASS) && !parsed.data.SMTP_HOST) {
+    throw new Error(
+      'Environment check failed:\n  SMTP_HOST is required when SMTP credentials are configured',
+    );
+  }
+  if (parsed.data.SMTP_HOST && (!parsed.data.SMTP_USER || !parsed.data.SMTP_PASS)) {
+    throw new Error(
+      'Environment check failed:\n  SMTP_USER and SMTP_PASS are required when SMTP_HOST is set',
+    );
+  }
+  if (parsed.data.SMTP_HOST && !parsed.data.SMTP_FROM) {
+    throw new Error(
+      'Environment check failed:\n  SMTP_FROM is required when SMTP_HOST is set',
     );
   }
   const productionDetails = productionUrlIssues(raw);

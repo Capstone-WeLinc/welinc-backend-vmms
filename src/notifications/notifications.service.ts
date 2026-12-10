@@ -295,6 +295,74 @@ export class NotificationsService {
     return { updated: result.count };
   }
 
+  async markInboxItemUnread(
+    userId: string,
+    source: string,
+    notificationId: string,
+  ) {
+    if (!isUUID(notificationId, 'all')) {
+      throw new BadRequestException('A valid notification ID is required.');
+    }
+    if (source !== 'general' && source !== 'maintenance') {
+      throw new BadRequestException('Invalid notification source.');
+    }
+
+    const result = source === 'general'
+      ? await this.prisma.notification.updateMany({
+          where: { id: notificationId, userId, isRead: true },
+          data: { isRead: false },
+        })
+      : await this.prisma.maintenanceNotification.updateMany({
+          where: {
+            id: notificationId,
+            userId,
+            readAt: { not: null },
+            schedule: { deletedAt: null, assignedMechanicId: userId },
+          },
+          data: { readAt: null },
+        });
+
+    if (!result.count) {
+      const exists = source === 'general'
+        ? await this.prisma.notification.findFirst({
+            where: { id: notificationId, userId, isRead: false },
+            select: { id: true },
+          })
+        : await this.prisma.maintenanceNotification.findFirst({
+            where: {
+              id: notificationId,
+              userId,
+              readAt: null,
+              schedule: { deletedAt: null, assignedMechanicId: userId },
+            },
+            select: { id: true },
+          });
+      if (!exists) throw new NotFoundException('Notification not found.');
+    }
+
+    const [generalTotal, generalUnread, maintenanceTotal, maintenanceUnread] = await Promise.all([
+      this.prisma.notification.count({ where: { userId } }),
+      this.prisma.notification.count({ where: { userId, isRead: false } }),
+      this.prisma.maintenanceNotification.count({
+        where: { userId, schedule: { deletedAt: null, assignedMechanicId: userId } },
+      }),
+      this.prisma.maintenanceNotification.count({
+        where: {
+          userId,
+          readAt: null,
+          schedule: { deletedAt: null, assignedMechanicId: userId },
+        },
+      }),
+    ]);
+    return {
+      updated: result.count,
+      counts: {
+        total: generalTotal + maintenanceTotal,
+        unread: generalUnread + maintenanceUnread,
+      },
+    };
+  }
+
   async markAllRead(userId: string) {
     const [general, maintenance] = await this.prisma.$transaction([
       this.prisma.notification.updateMany({

@@ -97,6 +97,20 @@ export class NotificationsController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Patch('inbox/:source/:id/unread')
+  markInboxItemUnread(
+    @Req() req: { user: { sub: string } },
+    @Param('source') source: string,
+    @Param('id') notificationId: string,
+  ) {
+    return this.notificationsService.markInboxItemUnread(
+      req.user.sub,
+      source,
+      notificationId,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get()
   list(@Req() req: { user: { sub: string } }) {
     return this.notificationsService.listForUser(req.user.sub);
