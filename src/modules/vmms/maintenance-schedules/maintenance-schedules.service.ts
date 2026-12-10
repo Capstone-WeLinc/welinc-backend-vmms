@@ -3858,7 +3858,8 @@ export class MaintenanceSchedulesService {
       status === MaintenanceStatus.OVERDUE
     ) {
       if (
-        normalized.triggerType === MaintenanceTriggerType.TIME &&
+        (normalized.triggerType === MaintenanceTriggerType.TIME ||
+          normalized.triggerType === MaintenanceTriggerType.MANUAL) &&
         due.dueDate
       ) {
         const today = this.manilaDateString();
