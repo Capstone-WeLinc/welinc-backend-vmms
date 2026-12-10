@@ -146,7 +146,7 @@ export class MaintenanceSchedulesController {
     return this.maintenanceSchedulesService.getExtensionHistory(id, req.user);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.OPERATIONS)
   @Get('extensions/pending')
   async pendingExtensions(
     @Query('cursor', new ParseUUIDPipe({ optional: true }))
@@ -159,7 +159,7 @@ export class MaintenanceSchedulesController {
     );
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.OPERATIONS)
   @Post(':id/extensions/:requestId/review')
   async reviewExtension(
     @Param('id', ParseUUIDPipe) id: string,
@@ -172,6 +172,7 @@ export class MaintenanceSchedulesController {
       requestId,
       body.decision,
       body.reason,
+      body.targetDueDate,
       req.user,
     );
   }

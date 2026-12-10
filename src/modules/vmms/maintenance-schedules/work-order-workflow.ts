@@ -162,8 +162,43 @@ export function applyWorkOrderWorkflow(
       throw new ForbiddenException(
         'Only the assigned mechanic can execute the work.',
       );
-    for (const key of ['inspectionItems', 'inspectorRemarks', 'laborCost'])
+    for (const key of [
+      'inspectionItems',
+      'inspectorRemarks',
+      'laborCost',
+    ])
       if (incoming[key] !== undefined) progress[key] = incoming[key];
+    if (incoming.partDetails !== undefined) {
+      const previousParts = isRecord(prior.partDetails)
+        ? prior.partDetails
+        : {};
+      const requestedParts = isRecord(incoming.partDetails)
+        ? incoming.partDetails
+        : {};
+      const reviewedParts = { ...previousParts };
+      const executionIds = new Set(
+        records(prior.executionItems)
+          .map((item) => item.id)
+          .filter((itemId): itemId is string => typeof itemId === 'string'),
+      );
+      for (const [itemId, requestedValue] of Object.entries(requestedParts)) {
+        if (!executionIds.has(itemId) || !isRecord(requestedValue)) {
+          continue;
+        }
+        const existing = isRecord(previousParts[itemId])
+          ? previousParts[itemId]
+          : {};
+        reviewedParts[itemId] = {
+          ...existing,
+          ...Object.fromEntries(
+            ['partsUsed', 'quantity', 'materialCost']
+              .filter((key) => Object.prototype.hasOwnProperty.call(requestedValue, key))
+              .map((key) => [key, requestedValue[key]]),
+          ),
+        };
+      }
+      progress.partDetails = reviewedParts;
+    }
     if (
       incoming.laborCost != null &&
       (!Number.isFinite(Number(incoming.laborCost)) ||
@@ -211,6 +246,50 @@ export function applyWorkOrderWorkflow(
         throw new BadRequestException(
           'Every inspection item must pass before completion.',
         );
+      if (intent === 'APPROVE') {
+        const execution = records(prior.executionItems);
+        const partDetails = isRecord(progress.partDetails)
+          ? progress.partDetails
+          : {};
+        const missingParts = execution.filter((item) => {
+          if (item.status !== 'changed' || typeof item.id !== 'string')
+            return false;
+          const rawPart = partDetails[item.id];
+          const part = isRecord(rawPart) ? rawPart : {};
+          return (
+            typeof part.partsUsed !== 'string' ||
+            !part.partsUsed.trim() ||
+            !Number.isFinite(Number(part.quantity)) ||
+            Number(part.quantity) <= 0 ||
+            !Number.isFinite(Number(part.materialCost)) ||
+            Number(part.materialCost) < 0
+          );
+        });
+        const requiredPhotoIds = new Set([
+          ...execution
+            .filter((item) => item.status === 'changed' && typeof item.id === 'string')
+            .map((item) => String(item.id)),
+          ...(assignedItems ?? [])
+            .filter((item) => item.requiresPhoto)
+            .map((item) => item.id),
+        ]);
+        const missingPhotos = [...requiredPhotoIds].filter((itemId) => {
+          const rawPart = partDetails[itemId];
+          const part = isRecord(rawPart) ? rawPart : {};
+          return !Array.isArray(part.attachments) || !part.attachments.length;
+        });
+        if (missingParts.length || missingPhotos.length) {
+          const labels = new Map(
+            execution.map((item) => [String(item.id ?? ''), String(item.label ?? 'Checklist item')]),
+          );
+          const missing = [
+            ...missingParts.map((item) => `${item.label}: enter the part, quantity, and unit price.`),
+            ...missingPhotos
+              .map((itemId) => `${labels.get(itemId) ?? 'Checklist item'}: ask the assigned mechanic to attach the required photo.`),
+          ];
+          throw new BadRequestException(missing.join('\n'));
+        }
+      }
       if (intent === 'REPAIR' && !items.some((item) => item.status === 'fail'))
         throw new BadRequestException(
           'At least one failed inspection item is required before sending this work order for repair.',
@@ -376,7 +455,6 @@ export function applyWorkOrderWorkflow(
         );
       for (const key of [
         'executionItems',
-        'partDetails',
         'chiefMechanic',
         'serviceOdometerReading',
       ])
@@ -387,38 +465,44 @@ export function applyWorkOrderWorkflow(
           throw new BadRequestException('Maintenance remarks must be text.');
         progress.maintenanceRemarks = incoming.maintenanceRemarks;
       }
+      if (incoming.partDetails !== undefined) {
+        const previousParts = isRecord(prior.partDetails)
+          ? prior.partDetails
+          : {};
+        const requestedParts = isRecord(incoming.partDetails)
+          ? incoming.partDetails
+          : {};
+        const mechanicParts: UnknownRecord = { ...previousParts };
+        for (const [itemId, requestedValue] of Object.entries(requestedParts)) {
+          if (!isRecord(requestedValue)) continue;
+          const priorValue = previousParts[itemId];
+          const priorEntry = isRecord(priorValue) ? priorValue : {};
+          if (Object.prototype.hasOwnProperty.call(requestedValue, 'attachments')) {
+            mechanicParts[itemId] = {
+              ...priorEntry,
+              attachments: requestedValue.attachments,
+            };
+          }
+        }
+        progress.partDetails = mechanicParts;
+      }
       if (intent === 'SUBMIT') {
         const items = records(progress.executionItems);
         validateChecklistSubmission(items, assignedItems, progress.partDetails);
-        for (const item of items.filter((item) => item.status === 'changed')) {
-          const itemId = typeof item.id === 'string' ? item.id : '';
-          const partDetails = isRecord(progress.partDetails)
-            ? progress.partDetails
-            : {};
-          const rawPart = partDetails[itemId];
-          const part = isRecord(rawPart) ? rawPart : {};
-          const attachments = Array.isArray(part.attachments)
-            ? part.attachments
-            : [];
-          const materialCost = part.materialCost;
-          const cost =
-            typeof materialCost === 'number'
-              ? materialCost
-              : typeof materialCost === 'string' && materialCost.trim()
-                ? Number(materialCost)
-                : Number.NaN;
-          if (
-            typeof part.partsUsed !== 'string' ||
-            !part.partsUsed.trim() ||
-            !Number.isFinite(Number(part.quantity)) ||
-            Number(part.quantity) <= 0 ||
-            !Number.isFinite(cost) ||
-            cost < 0 ||
-            !attachments.length
-          )
-            throw new BadRequestException(
-              'Provide parts, quantity, cost and photos for each changed item.',
-            );
+        const partDetails = isRecord(progress.partDetails)
+          ? progress.partDetails
+          : {};
+        const missingChangedPhotos = items
+          .filter((item) => item.status === 'changed' && typeof item.id === 'string')
+          .filter((item) => {
+            const rawPart = partDetails[String(item.id)];
+            const part = isRecord(rawPart) ? rawPart : {};
+            return !Array.isArray(part.attachments) || !part.attachments.length;
+          });
+        if (missingChangedPhotos.length) {
+          throw new BadRequestException(
+            `Upload a photo for each changed item:\n${missingChangedPhotos.map((item) => `- ${item.label}`).join('\n')}`,
+          );
         }
         progress.workflowStatus = 'Done';
         progress.approvalStatus = 'Unverified';

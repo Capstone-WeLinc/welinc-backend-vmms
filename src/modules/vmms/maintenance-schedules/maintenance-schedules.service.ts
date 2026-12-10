@@ -195,16 +195,16 @@ export class MaintenanceSchedulesService {
     }
   }
 
-  private assertAdminActor(actor: ScheduleActor) {
+  private assertOperationsActor(actor: ScheduleActor) {
     if (
       !actor?.sub ||
       (actor.system && actor.system !== 'VMMS') ||
       !actor.roles?.some(
-        (role) => role.system === 'VMMS' && role.role === 'ADMIN',
+        (role) => role.system === 'VMMS' && role.role === 'OPERATIONS',
       )
     ) {
       throw new ForbiddenException(
-        'Only a VMMS Admin can review extension requests.',
+        'Only VMMS Operations can review extension requests.',
       );
     }
   }
@@ -1806,7 +1806,6 @@ export class MaintenanceSchedulesService {
       );
     }
 
-    const requestedDueDate = this.parseExtensionDate(data.requestedDueDate);
     const reason = typeof data.reason === 'string' ? data.reason.trim() : '';
     if (!reason || reason.length > 2000) {
       throw new BadRequestException(
@@ -1835,12 +1834,6 @@ export class MaintenanceSchedulesService {
             'A schedule without a target due date cannot be extended.',
           );
         }
-        if (requestedDueDate <= schedule.targetDueDate) {
-          throw new BadRequestException(
-            'The requested target due date must be later than the current target due date.',
-          );
-        }
-
         const [requestCount, pendingRequest] = await Promise.all([
           tx.maintenanceScheduleExtension.count({ where: { scheduleId: id } }),
           tx.maintenanceScheduleExtension.findFirst({
@@ -1868,7 +1861,6 @@ export class MaintenanceSchedulesService {
             actorId: actor.sub,
             actorName: actor.name.trim(),
             actorEmail: actor.email.trim(),
-            requestedDueDate,
             reason,
           },
         });
@@ -1881,14 +1873,15 @@ export class MaintenanceSchedulesService {
             actorName: actor.name.trim(),
             actorEmail: actor.email.trim(),
             previousDueDate: schedule.targetDueDate,
-            requestedDueDate,
+            requestedDueDate: null,
+            approvedDueDate: null,
             reason,
             recordedAt: request.createdAt,
           },
         });
-        await this.notifyScheduleRoles(tx, ['ADMIN'], schedule.id, {
+        await this.notifyScheduleRoles(tx, ['OPERATIONS'], schedule.id, {
           title: 'Schedule extension requested',
-          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name.trim()} requested a new due date of ${this.formatDateOnly(requestedDueDate)}. Reason: ${reason}`,
+          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name.trim()} requested more time. Operations will set a new due date if approved. Reason: ${reason}`,
           type: 'info',
           dedupeKeyPrefix: `maintenance-extension:${request.id}:requested`,
         });
@@ -1897,7 +1890,8 @@ export class MaintenanceSchedulesService {
           id: request.id,
           scheduleId: request.scheduleId,
           actorId: request.actorId,
-          requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+          requestedDueDate: null,
+          approvedDueDate: null,
           reason: request.reason,
           reviewStatus: request.reviewStatus,
           actorName: request.actorName,
@@ -1919,7 +1913,7 @@ export class MaintenanceSchedulesService {
   }
 
   async findPendingExtensionRequests(actor: ScheduleActor, cursor?: string) {
-    this.assertAdminActor(actor);
+    this.assertOperationsActor(actor);
     const pageSize = 50;
     const requests = await this.prisma.maintenanceScheduleExtension.findMany({
       where: {
@@ -1934,6 +1928,7 @@ export class MaintenanceSchedulesService {
         scheduleId: true,
         actorName: true,
         requestedDueDate: true,
+        approvedDueDate: true,
         reason: true,
         createdAt: true,
         schedule: {
@@ -1957,6 +1952,7 @@ export class MaintenanceSchedulesService {
         scheduleId: request.scheduleId,
         actorName: request.actorName,
         requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(request.approvedDueDate),
         reason: request.reason,
         requestedAt: request.createdAt.toISOString(),
         schedule: {
@@ -1989,6 +1985,7 @@ export class MaintenanceSchedulesService {
           actorId: true,
           actorName: true,
           requestedDueDate: true,
+          approvedDueDate: true,
           reason: true,
           reviewStatus: true,
           reviewedByName: true,
@@ -2006,6 +2003,7 @@ export class MaintenanceSchedulesService {
           actorName: true,
           previousDueDate: true,
           requestedDueDate: true,
+          approvedDueDate: true,
           reason: true,
           recordedAt: true,
         },
@@ -2032,6 +2030,7 @@ export class MaintenanceSchedulesService {
         actorId: request.actorId,
         actorName: request.actorName,
         requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(request.approvedDueDate),
         reason: request.reason,
         reviewStatus: request.reviewStatus,
         reviewedByName: request.reviewedByName,
@@ -2045,6 +2044,7 @@ export class MaintenanceSchedulesService {
         actorName: event.actorName,
         previousDueDate: this.formatDateOnly(event.previousDueDate),
         requestedDueDate: this.formatDateOnly(event.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(event.approvedDueDate),
         reason: event.reason,
         recordedAt: event.recordedAt.toISOString(),
       })),
@@ -2130,6 +2130,7 @@ export class MaintenanceSchedulesService {
           actorEmail: actor.email.trim(),
           previousDueDate: schedule.targetDueDate,
           requestedDueDate: request.requestedDueDate,
+          approvedDueDate: request.approvedDueDate,
           reason: request.reason,
           recordedAt: cancelledAt,
         },
@@ -2140,6 +2141,7 @@ export class MaintenanceSchedulesService {
         actorId: request.actorId,
         actorName: request.actorName,
         requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(request.approvedDueDate),
         reason: request.reason,
         reviewStatus: MaintenanceScheduleExtensionReviewStatus.CANCELLED,
         reviewedByName: null,
@@ -2155,18 +2157,23 @@ export class MaintenanceSchedulesService {
     requestId: string,
     decision: 'APPROVE' | 'REJECT',
     reviewReason: unknown,
+    targetDueDateInput: unknown,
     actor: ScheduleActor,
   ) {
-    this.assertAdminActor(actor);
+    this.assertOperationsActor(actor);
     if (!actor.name?.trim() || !actor.email?.trim()) {
       throw new ForbiddenException(
-        'An authenticated Admin identity is required.',
+        'An authenticated Operations identity is required.',
       );
     }
     if (decision !== 'APPROVE' && decision !== 'REJECT') {
       throw new BadRequestException('A valid extension decision is required.');
     }
     const reason = typeof reviewReason === 'string' ? reviewReason.trim() : '';
+    const targetDueDate =
+      decision === 'APPROVE'
+        ? this.parseExtensionDate(targetDueDateInput)
+        : null;
     if (decision === 'REJECT' && (!reason || reason.length > 2000)) {
       throw new BadRequestException(
         'A rejection reason of 1 to 2000 characters is required.',
@@ -2199,16 +2206,17 @@ export class MaintenanceSchedulesService {
         }
         if (
           !schedule.targetDueDate ||
-          request.requestedDueDate <= schedule.targetDueDate
+          !targetDueDate ||
+          targetDueDate <= schedule.targetDueDate
         ) {
           throw new ConflictException(
-            'The requested date no longer extends the current target due date.',
+            'The Operations-selected date must be later than the current target due date.',
           );
         }
 
         const resumeWork =
           schedule.status === MaintenanceStatus.OVERDUE &&
-          this.formatDateOnly(request.requestedDueDate)! >=
+          this.formatDateOnly(targetDueDate)! >=
             this.manilaTodayDate(now);
         nextStatus = resumeWork
           ? MaintenanceStatus.IN_PROGRESS
@@ -2222,7 +2230,7 @@ export class MaintenanceSchedulesService {
             targetDueDate: schedule.targetDueDate,
           },
           data: {
-            targetDueDate: request.requestedDueDate,
+            targetDueDate,
             ...(resumeWork
               ? {
                   status: MaintenanceStatus.IN_PROGRESS,
@@ -2249,7 +2257,7 @@ export class MaintenanceSchedulesService {
             previousStartDate: schedule.startDate,
             newStartDate: schedule.startDate,
             previousTargetDueDate: schedule.targetDueDate,
-            newTargetDueDate: request.requestedDueDate,
+            newTargetDueDate: targetDueDate,
             changedAt: now,
           },
         });
@@ -2271,6 +2279,7 @@ export class MaintenanceSchedulesService {
           reviewedByName: actor.name.trim(),
           reviewedByEmail: actor.email.trim(),
           reviewReason: decision === 'REJECT' ? reason : null,
+          ...(decision === 'APPROVE' ? { approvedDueDate: targetDueDate } : {}),
           reviewedAt: now,
         },
       });
@@ -2292,6 +2301,7 @@ export class MaintenanceSchedulesService {
           actorEmail: actor.email.trim(),
           previousDueDate: schedule.targetDueDate,
           requestedDueDate: request.requestedDueDate,
+          approvedDueDate: targetDueDate,
           reason: decision === 'REJECT' ? reason : null,
           recordedAt: now,
         },
@@ -2303,7 +2313,7 @@ export class MaintenanceSchedulesService {
             : 'Schedule extension rejected',
         message:
           decision === 'APPROVE'
-            ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your requested due date of ${this.formatDateOnly(request.requestedDueDate)} was approved.`
+            ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): Operations approved your extension and set the new due date to ${this.formatDateOnly(targetDueDate)}.`
             : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule extension was rejected. Reason: ${reason}`,
         type: decision === 'APPROVE' ? 'info' : 'warning',
         dedupeKeyPrefix: `maintenance-extension:${request.id}:${decision.toLowerCase()}`,
@@ -2314,9 +2324,10 @@ export class MaintenanceSchedulesService {
         scheduleId: id,
         reviewStatus,
         requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(targetDueDate),
         targetDueDate: this.formatDateOnly(
           decision === 'APPROVE'
-            ? request.requestedDueDate
+            ? targetDueDate
             : schedule.targetDueDate,
         ),
         status: nextStatus,
@@ -3343,19 +3354,47 @@ export class MaintenanceSchedulesService {
             >,
           )
         : [];
+    const changedItems = Array.isArray(progressRecord.executionItems)
+      ? progressRecord.executionItems.filter(
+          (item): item is Record<string, unknown> =>
+            isRecord(item) && item.status === 'changed',
+        )
+      : [];
+    const partDetailsById =
+      progressRecord.partDetails &&
+      typeof progressRecord.partDetails === 'object'
+        ? (progressRecord.partDetails as Record<string, unknown>)
+        : {};
+    const hasIncompleteParts = changedItems.some((item) => {
+      const entry = partDetailsById[String(item.id)];
+      if (!isRecord(entry)) return true;
+      const unitPrice = this.normalizeCostValue(entry.materialCost);
+      return (
+        typeof entry.partsUsed !== 'string' ||
+        !entry.partsUsed.trim() ||
+        !Number.isFinite(Number(entry.quantity)) ||
+        Number(entry.quantity) <= 0 ||
+        unitPrice == null ||
+        unitPrice < 0
+      );
+    });
     const partsCost = this.calculateItemizedPartsCost(
       progressRecord.partDetails,
-      action === 'SUBMIT',
+      action === 'APPROVE',
       progressRecord.executionItems,
     );
     const normalizedCosts = {
       partsCost:
         action === 'SUBMIT' || partDetails.length
-          ? Number(partsCost.toFixed(2))
+          ? hasIncompleteParts
+            ? null
+            : Number(partsCost.toFixed(2))
           : this.normalizeCostValue(accessible.partsCost),
       laborCost,
       totalCost:
-        laborCost == null
+        hasIncompleteParts
+          ? null
+          : laborCost == null
           ? this.normalizeCostValue(accessible.totalCost)
           : Number((partsCost + laborCost).toFixed(2)),
     };
@@ -3367,9 +3406,9 @@ export class MaintenanceSchedulesService {
         ? { completedAt: new Date() }
         : {}),
       ...(action === 'SUBMIT' ? { odometerReading: serviceOdometer } : {}),
-      partsCost: normalizedCosts.partsCost ?? undefined,
-      laborCost: normalizedCosts.laborCost ?? undefined,
-      totalCost: normalizedCosts.totalCost ?? undefined,
+      partsCost: normalizedCosts.partsCost,
+      laborCost: normalizedCosts.laborCost,
+      totalCost: normalizedCosts.totalCost,
     };
 
     if (action === 'SUBMIT' && !accessible.logNumber) {
