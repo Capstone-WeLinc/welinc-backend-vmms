@@ -1143,10 +1143,15 @@ export class MaintenanceSchedulesService {
       throw new NotFoundException(
         'Active VMMS vehicle not found for BMS maintenance scheduling.',
       );
-    const startDate = this.formatDateOnly(input.startDate)!;
-    const endDate = this.formatDateOnly(
+    // The schedule row's startDate is when the recurring schedule was created,
+    // which can be weeks or months before its planned service date. BMS holds
+    // are limited to 14 inclusive calendar days, so reserve the planned service
+    // date itself (the expected return estimate) as a one-day maintenance block.
+    const holdDate = this.formatDateOnly(
       input.expectedReturnDate ?? input.startDate,
     )!;
+    const startDate = holdDate;
+    const endDate = holdDate;
     const preview = await this.bmsMaintenance.preview(
       vehicle.id,
       startDate,
