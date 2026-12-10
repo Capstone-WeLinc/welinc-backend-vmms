@@ -22,7 +22,8 @@ export class MailService implements OnModuleInit {
       ? parseInt(process.env.SMTP_PORT, 10)
       : 587;
     const user = process.env.SMTP_USER;
-    const pass = process.env.SMTP_PASS;
+    // Brevo calls this secret an SMTP key; Nodemailer still expects it as `pass`.
+    const pass = process.env.SMTP_KEY ?? process.env.SMTP_PASS;
 
     if (host && user && pass) {
       this.transporter = nodemailer.createTransport({
@@ -37,7 +38,7 @@ export class MailService implements OnModuleInit {
       this.logger.log(`SMTP Mailer initialized on host ${host}:${port}`);
     } else {
       this.logger.warn(
-        'SMTP environment variables (SMTP_HOST, SMTP_USER, SMTP_PASS) not fully set. Mailer will log to console in development mode.',
+        'SMTP environment variables (SMTP_HOST, SMTP_USER, SMTP_KEY) not fully set. Mailer will log to console in development mode.',
       );
     }
   }
