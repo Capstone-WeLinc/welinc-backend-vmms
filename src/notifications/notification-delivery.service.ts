@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { MailService } from '../shared/mail.service';
 import { PrismaService } from '../shared/prisma.service';
+import { buildNotificationEmailHtml } from './notification-email';
 
 const requiredEvents = new Set([
   'MAINTENANCE_ASSIGNMENT',
@@ -296,8 +297,9 @@ export class NotificationDeliveryService {
     }
     await this.mail.sendMailRequired({
       to: person.email,
-      subject: `VMMS: ${notification.title}`,
+      subject: `[VMMS] ${notification.title}`,
       text: `${notification.title}\n\n${notification.message}\n\nOpen VMMS to review this notification.`,
+      html: buildNotificationEmailHtml(notification),
     });
   }
 
