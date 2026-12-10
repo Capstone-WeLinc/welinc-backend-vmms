@@ -878,6 +878,7 @@ model MaintenanceSchedule {
   laborCost                  Decimal?                  @map("labor_cost") @db.Decimal(10, 2)
   totalCost                  Decimal?                  @map("total_cost") @db.Decimal(10, 2)
   deletedAt                  DateTime?                 @map("deleted_at") @db.Timestamptz(6)
+  bmsFeedVersion              Int                       @default(1) @map("bms_feed_version")
   completedAt                DateTime?                 @map("completed_at") @db.Timestamptz(6)
   createdAt                  DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                  DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -999,7 +1000,8 @@ model MaintenanceScheduleExtension {
   actorId          String                                   @map("actor_id") @db.Uuid
   actorName        String                                   @map("actor_name") @db.VarChar(100)
   actorEmail       String                                   @map("actor_email") @db.VarChar(255)
-  requestedDueDate DateTime                                 @map("requested_due_date") @db.Date
+  requestedDueDate DateTime?                                @map("requested_due_date") @db.Date
+  approvedDueDate  DateTime?                                @map("approved_due_date") @db.Date
   reason           String                                   @db.Text
   reviewStatus     MaintenanceScheduleExtensionReviewStatus @default(PENDING) @map("review_status")
   reviewedById     String?                                  @map("reviewed_by_id") @db.Uuid
@@ -1028,7 +1030,8 @@ model MaintenanceScheduleExtensionAudit {
   actorName        String                                     @map("actor_name") @db.VarChar(100)
   actorEmail       String                                     @map("actor_email") @db.VarChar(255)
   previousDueDate  DateTime?                                  @map("previous_due_date") @db.Date
-  requestedDueDate DateTime                                   @map("requested_due_date") @db.Date
+  requestedDueDate DateTime?                                  @map("requested_due_date") @db.Date
+  approvedDueDate  DateTime?                                  @map("approved_due_date") @db.Date
   reason           String?                                    @db.Text
   recordedAt       DateTime                                   @default(now()) @map("recorded_at") @db.Timestamptz(6)
   schedule         MaintenanceSchedule                        @relation(fields: [scheduleId], references: [id], onDelete: Restrict)

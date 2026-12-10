@@ -1,15 +1,19 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 
 const SEND_TIMEOUT_MS = 5_000;
 
 @Injectable()
-export class MailService {
+export class MailService implements OnModuleInit {
   private readonly logger = new Logger(MailService.name);
   private transporter: nodemailer.Transporter | null = null;
 
   get isConfigured(): boolean {
     return this.transporter !== null;
+  }
+
+  onModuleInit(): void {
+    if (this.transporter) void this.verifyTransport();
   }
 
   constructor() {
@@ -84,6 +88,22 @@ export class MailService {
       html: options.html,
     });
     this.logger.log(`Email successfully sent to ${options.to}`);
+  }
+
+  private async verifyTransport(): Promise<void> {
+    try {
+      await this.transporter?.verify();
+      this.logger.log('SMTP transport verified and ready.');
+    } catch (error) {
+      const code =
+        error && typeof error === 'object' && 'code' in error &&
+        typeof error.code === 'string'
+          ? error.code
+          : error instanceof Error
+            ? error.name
+            : 'smtp_verification_failed';
+      this.logger.warn(`SMTP transport verification failed (${code}).`);
+    }
   }
 
   private logFallback(options: { to: string; subject: string; text: string }) {

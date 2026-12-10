@@ -18,15 +18,15 @@ describe('Maintenance schedule extensions', () => {
     system: 'VMMS',
     roles: [{ system: 'VMMS', role: 'MECHANIC' }],
   };
-  const admin: ScheduleActor = {
+  const operations: ScheduleActor = {
     sub: '00000000-0000-4000-8000-000000000003',
-    name: 'Admin One',
-    email: 'admin@example.test',
+    name: 'Operations One',
+    email: 'operations@example.test',
     system: 'VMMS',
-    roles: [{ system: 'VMMS', role: 'ADMIN' }],
+    roles: [{ system: 'VMMS', role: 'OPERATIONS' }],
   };
   const dueDate = new Date('2026-06-01T00:00:00.000Z');
-  const requestedDueDate = new Date('2099-02-01T00:00:00.000Z');
+  const approvedDueDate = new Date('2099-02-01T00:00:00.000Z');
   let service: MaintenanceSchedulesService;
   let prisma: any;
   let tx: any;
@@ -48,7 +48,8 @@ describe('Maintenance schedule extensions', () => {
       actorId: mechanic.sub,
       actorName: mechanic.name,
       actorEmail: mechanic.email,
-      requestedDueDate,
+      requestedDueDate: null,
+      approvedDueDate: null,
       reason: 'Part delivery delay',
       reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
       createdAt: new Date('2026-05-20T12:00:00.000Z'),
@@ -73,14 +74,14 @@ describe('Maintenance schedule extensions', () => {
       vmmsPerson: {
         findMany: jest.fn().mockResolvedValue([
           {
-            authUserId: admin.sub,
-            roles: ['ADMIN'],
+            authUserId: operations.sub,
+            roles: ['OPERATIONS'],
             temporaryRoles: [],
           },
           {
-            authUserId: 'temporary-admin',
-            roles: ['ADMIN'],
-            temporaryRoles: ['ADMIN'],
+            authUserId: 'temporary-operations',
+            roles: ['OPERATIONS'],
+            temporaryRoles: ['OPERATIONS'],
           },
         ]),
       },
@@ -97,16 +98,17 @@ describe('Maintenance schedule extensions', () => {
     service = new MaintenanceSchedulesService(prisma as PrismaService);
   });
 
-  it('creates a request and its audit event in one transaction', async () => {
+  it('creates a reason-only request and its audit event in one transaction', async () => {
     const result = await service.requestExtension(
       scheduleId,
-      { requestedDueDate: '2099-02-01', reason: ' Part delivery delay ' },
+      { reason: ' Part delivery delay ' },
       mechanic,
     );
 
     expect(result).toMatchObject({
       scheduleId,
-      requestedDueDate: '2099-02-01',
+      requestedDueDate: null,
+      approvedDueDate: null,
       reason: 'Part delivery delay',
       reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
     });
@@ -115,7 +117,6 @@ describe('Maintenance schedule extensions', () => {
         data: expect.objectContaining({
           scheduleId,
           actorId: mechanic.sub,
-          requestedDueDate,
           reason: 'Part delivery delay',
         }),
       }),
@@ -125,19 +126,20 @@ describe('Maintenance schedule extensions', () => {
         data: expect.objectContaining({
           eventType: MaintenanceScheduleExtensionAuditEventType.REQUESTED,
           previousDueDate: dueDate,
-          requestedDueDate,
+          requestedDueDate: null,
+          approvedDueDate: null,
         }),
       }),
     );
     expect(tx.notification.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
-          userId: admin.sub,
+          userId: operations.sub,
           title: 'Schedule extension requested',
           category: 'MAINTENANCE',
           actionType: 'MAINTENANCE_SCHEDULE',
           actionTargetId: scheduleId,
-          dedupeKey: `maintenance-extension:00000000-0000-4000-8000-000000000004:requested:${admin.sub}`,
+          dedupeKey: `maintenance-extension:00000000-0000-4000-8000-000000000004:requested:${operations.sub}`,
         }),
       ],
       skipDuplicates: true,
@@ -150,21 +152,10 @@ describe('Maintenance schedule extensions', () => {
     await expect(
       service.requestExtension(
         scheduleId,
-        { requestedDueDate: '2099-02-01', reason: 'Part delay' },
+        { reason: 'Part delay' },
         mechanic,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(tx.maintenanceScheduleExtension.create).not.toHaveBeenCalled();
-  });
-
-  it('requires a valid date later than the current target due date', async () => {
-    await expect(
-      service.requestExtension(
-        scheduleId,
-        { requestedDueDate: '2026-06-01', reason: 'Part delay' },
-        mechanic,
-      ),
-    ).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.maintenanceScheduleExtension.create).not.toHaveBeenCalled();
   });
 
@@ -181,7 +172,7 @@ describe('Maintenance schedule extensions', () => {
     await expect(
       service.requestExtension(
         scheduleId,
-        { requestedDueDate: '2099-02-01', reason: 'Part delay' },
+        { reason: 'Part delay' },
         mechanic,
       ),
     ).rejects.toThrow('Only the assigned mechanic');
@@ -203,14 +194,14 @@ describe('Maintenance schedule extensions', () => {
     await expect(
       service.requestExtension(
         scheduleId,
-        { requestedDueDate: '2099-02-01', reason: 'Part delay' },
+        { reason: 'Part delay' },
         mechanic,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(tx.maintenanceScheduleExtension.create).not.toHaveBeenCalled();
   });
 
-  it('restores overdue in-progress work when Admin approves a date not yet past', async () => {
+  it('restores overdue in-progress work when Operations approves a date not yet past', async () => {
     tx.maintenanceSchedule.findFirst.mockResolvedValue({
       id: scheduleId,
       deletedAt: null,
@@ -226,7 +217,8 @@ describe('Maintenance schedule extensions', () => {
     tx.maintenanceScheduleExtension.findFirst.mockResolvedValue({
       id: '00000000-0000-4000-8000-000000000004',
       actorId: mechanic.sub,
-      requestedDueDate,
+      requestedDueDate: null,
+      approvedDueDate: null,
       reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
     });
 
@@ -235,14 +227,15 @@ describe('Maintenance schedule extensions', () => {
       '00000000-0000-4000-8000-000000000004',
       'APPROVE',
       undefined,
-      admin,
+      '2099-02-01',
+      operations,
     );
 
     expect(result.status).toBe(MaintenanceStatus.IN_PROGRESS);
     expect(tx.maintenanceSchedule.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          targetDueDate: requestedDueDate,
+          targetDueDate: approvedDueDate,
           status: MaintenanceStatus.IN_PROGRESS,
           workOrderProgress: { workflowStatus: 'In Progress' },
         }),
@@ -252,7 +245,7 @@ describe('Maintenance schedule extensions', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           source: MaintenanceScheduleRescheduleSource.EXTENSION_APPROVAL,
-          newTargetDueDate: requestedDueDate,
+          newTargetDueDate: approvedDueDate,
         }),
       }),
     );
@@ -271,11 +264,12 @@ describe('Maintenance schedule extensions', () => {
     });
   });
 
-  it('records an Admin rejection without changing the schedule', async () => {
+  it('records an Operations rejection without changing the schedule', async () => {
     tx.maintenanceScheduleExtension.findFirst.mockResolvedValue({
       id: '00000000-0000-4000-8000-000000000004',
       actorId: mechanic.sub,
-      requestedDueDate,
+      requestedDueDate: null,
+      approvedDueDate: null,
       reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
     });
 
@@ -284,7 +278,8 @@ describe('Maintenance schedule extensions', () => {
       '00000000-0000-4000-8000-000000000004',
       'REJECT',
       'Insufficient supporting details',
-      admin,
+      undefined,
+      operations,
     );
 
     expect(result.reviewStatus).toBe(
@@ -316,14 +311,15 @@ describe('Maintenance schedule extensions', () => {
     });
   });
 
-  it('requires an Admin rejection reason and leaves the schedule unchanged', async () => {
+  it('requires an Operations rejection reason and leaves the schedule unchanged', async () => {
     await expect(
       service.reviewExtensionRequest(
         scheduleId,
         '00000000-0000-4000-8000-000000000004',
         'REJECT',
         '  ',
-        admin,
+        undefined,
+        operations,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();

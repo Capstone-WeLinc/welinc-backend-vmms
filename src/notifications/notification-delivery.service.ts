@@ -36,6 +36,9 @@ const optionalEvents = {
 } as const;
 
 const MAX_ATTEMPTS = 8;
+const DELIVERY_LEASE_MS = 60_000;
+const DELIVERY_BATCH_SIZE = 100;
+const DELIVERY_CONCURRENCY = 10;
 const maintenanceEvent = {
   CREATED: 'MAINTENANCE_ASSIGNMENT',
   DUE: 'MAINTENANCE_DUE',
@@ -58,23 +61,56 @@ export class NotificationDeliveryService {
     private readonly mail: MailService,
   ) {}
 
-  @Cron('*/1 * * * *', { waitForCompletion: true })
+  @Cron('*/5 * * * * *', { waitForCompletion: true })
   async processPending(): Promise<void> {
     try {
       await this.enqueueChannels();
+      const now = new Date();
       const pending = await this.prisma.notificationDelivery.findMany({
-        where: { status: 'QUEUED', nextAttemptAt: { lte: new Date() } },
+        where: {
+          status: { in: ['QUEUED', 'SENDING'] },
+          nextAttemptAt: { lte: now },
+        },
         include: { notification: true, maintenanceNotification: true },
         orderBy: [{ nextAttemptAt: 'asc' }, { createdAt: 'asc' }],
-        take: 100,
+        take: DELIVERY_BATCH_SIZE,
       });
-      for (const item of pending) await this.deliver(item);
+      for (
+        let offset = 0;
+        offset < pending.length;
+        offset += DELIVERY_CONCURRENCY
+      ) {
+        const batch = pending.slice(offset, offset + DELIVERY_CONCURRENCY);
+        const claimed = await Promise.all(
+          batch.map((item) => this.claim(item.id, now)),
+        );
+        await Promise.all(
+          batch.flatMap((item, index) =>
+            claimed[index] ? [this.deliver(item)] : [],
+          ),
+        );
+      }
     } catch (error) {
       this.logger.error(
         'Notification channel delivery processing failed.',
         error instanceof Error ? error.stack : undefined,
       );
     }
+  }
+
+  private async claim(id: string, now: Date): Promise<boolean> {
+    const result = await this.prisma.notificationDelivery.updateMany({
+      where: {
+        id,
+        status: { in: ['QUEUED', 'SENDING'] },
+        nextAttemptAt: { lte: now },
+      },
+      data: {
+        status: 'SENDING',
+        nextAttemptAt: new Date(now.getTime() + DELIVERY_LEASE_MS),
+      },
+    });
+    return result.count === 1;
   }
 
   private async enqueueChannels(): Promise<void> {
@@ -169,7 +205,7 @@ export class NotificationDeliveryService {
   ): Promise<void> {
     if (item.channel === 'EMAIL' && !this.mail.isConfigured) {
       await this.prisma.notificationDelivery.updateMany({
-        where: { id: item.id, status: 'QUEUED' },
+        where: { id: item.id, status: 'SENDING' },
         data: { status: 'SKIPPED', lastError: 'smtp_not_configured' },
       });
       return;
@@ -179,7 +215,7 @@ export class NotificationDeliveryService {
       else if (item.channel === 'PUSH') await this.sendPush(item);
       else throw new Error('Unsupported notification channel.');
       await this.prisma.notificationDelivery.updateMany({
-        where: { id: item.id, status: 'QUEUED' },
+        where: { id: item.id, status: 'SENDING' },
         data: { status: 'DELIVERED', deliveredAt: new Date(), lastError: null },
       });
     } catch (error) {
@@ -187,22 +223,56 @@ export class NotificationDeliveryService {
       const terminal = attempts >= MAX_ATTEMPTS;
       const delaySeconds = Math.min(30 * 2 ** Math.min(attempts - 1, 10), 3600);
       await this.prisma.notificationDelivery.updateMany({
-        where: { id: item.id, status: 'QUEUED' },
+        where: { id: item.id, status: 'SENDING' },
         data: {
           attempts,
           status: terminal ? 'FAILED' : 'QUEUED',
           nextAttemptAt: new Date(Date.now() + delaySeconds * 1000),
-          lastError:
-            error instanceof Error
-              ? error.name.slice(0, 100)
-              : 'delivery_error',
+          lastError: this.deliveryErrorCode(error),
         },
       });
+      this.logger.warn(
+        `Notification delivery ${item.id} (${item.channel}) failed with ${this.deliveryErrorCode(error)}; attempt ${attempts}/${MAX_ATTEMPTS}.`,
+      );
       if (terminal)
         this.logger.warn(
           `Notification ${item.notificationId} ${item.channel} delivery exhausted retries.`,
         );
     }
+  }
+
+  private deliveryErrorCode(error: unknown): string {
+    if (error && typeof error === 'object') {
+      const details = error as {
+        code?: unknown;
+        responseCode?: unknown;
+        message?: unknown;
+      };
+      if (typeof details.code === 'string' && details.code.trim()) {
+        return details.code.trim().slice(0, 100);
+      }
+      if (typeof details.responseCode === 'number') {
+        return `smtp_response_${details.responseCode}`;
+      }
+      if (typeof details.message === 'string') {
+        const expoHttp = details.message.match(/Expo push returned HTTP (\d+)/);
+        if (expoHttp) return `expo_http_${expoHttp[1]}`;
+        if (details.message.includes('Expo returned an incomplete')) {
+          return 'expo_incomplete_response';
+        }
+        if (details.message.includes('Expo rejected')) return 'expo_rejected';
+        if (details.message.includes('Recipient email is unavailable')) {
+          return 'recipient_email_unavailable';
+        }
+        if (details.message.includes('SMTP is not configured')) {
+          return 'smtp_not_configured';
+        }
+      }
+      if (error instanceof Error && error.name !== 'Error') {
+        return error.name.slice(0, 100);
+      }
+    }
+    return 'delivery_error';
   }
 
   private async sendEmail(

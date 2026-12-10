@@ -2,21 +2,21 @@ import { Module } from '@nestjs/common';
 import SharedModule from '../../../../shared/shared.module';
 import { BmsAvailabilityService } from './bms-availability.service';
 import { BmsFleetChangesService } from './bms-fleet-changes.service';
-import { BmsMaintenanceHoldsService } from './bms-maintenance-holds.service';
-import { BmsMaintenanceHoldsController } from './bms-maintenance-holds.controller';
+import { BmsMaintenanceScheduleFeedController } from './bms-maintenance-schedule-feed.controller';
+import { BmsMaintenanceScheduleFeedService } from './bms-maintenance-schedule-feed.service';
 
 @Module({
   imports: [SharedModule],
-  controllers: [BmsMaintenanceHoldsController],
+  controllers: [BmsMaintenanceScheduleFeedController],
   providers: [
     BmsAvailabilityService,
     BmsFleetChangesService,
-    BmsMaintenanceHoldsService,
+    BmsMaintenanceScheduleFeedService,
   ],
   exports: [
     BmsAvailabilityService,
     BmsFleetChangesService,
-    BmsMaintenanceHoldsService,
+    BmsMaintenanceScheduleFeedService,
   ],
 })
 export class BmsAvailabilityModule {}

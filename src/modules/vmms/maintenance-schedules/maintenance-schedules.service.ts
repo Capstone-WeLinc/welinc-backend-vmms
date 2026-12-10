@@ -6,8 +6,6 @@ import {
   Logger,
   NotFoundException,
   Optional,
-  ServiceUnavailableException,
-  UnauthorizedException,
 } from '@nestjs/common';
 import {
   AccountType,
@@ -27,7 +25,6 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
 import { BmsAvailabilityService } from '../integrations/bms/bms-availability.service';
-import { BmsMaintenanceHoldsService } from '../integrations/bms/bms-maintenance-holds.service';
 import { VrmsRepairReferralsService } from '../integrations/vrms/vrms-repair-referrals.service';
 import {
   BlobStorageService,
@@ -125,7 +122,6 @@ export class MaintenanceSchedulesService {
     @Optional() private readonly storage?: BlobStorageService,
     @Optional() private readonly availability?: BmsAvailabilityService,
     @Optional() private readonly repairReferrals?: VrmsRepairReferralsService,
-    @Optional() private readonly bmsMaintenance?: BmsMaintenanceHoldsService,
   ) {}
 
   private fileStorage(): BlobStorageService {
@@ -195,16 +191,16 @@ export class MaintenanceSchedulesService {
     }
   }
 
-  private assertAdminActor(actor: ScheduleActor) {
+  private assertOperationsActor(actor: ScheduleActor) {
     if (
       !actor?.sub ||
       (actor.system && actor.system !== 'VMMS') ||
       !actor.roles?.some(
-        (role) => role.system === 'VMMS' && role.role === 'ADMIN',
+        (role) => role.system === 'VMMS' && role.role === 'OPERATIONS',
       )
     ) {
       throw new ForbiddenException(
-        'Only a VMMS Admin can review extension requests.',
+        'Only VMMS Operations can review extension requests.',
       );
     }
   }
@@ -1124,94 +1120,6 @@ export class MaintenanceSchedulesService {
     }
   }
 
-  private async prepareBmsMaintenanceHold(input: {
-    scheduleId: string;
-    vehiclePlate: string;
-    startDate: Date;
-    expectedReturnDate: Date | null;
-    requestId?: string;
-  }) {
-    if (!this.bmsMaintenance) return null;
-    const vehicle = await this.prisma.vehicle.findFirst({
-      where: {
-        plateNumber: input.vehiclePlate.trim().toUpperCase(),
-        isActive: true,
-        deletedAt: null,
-      },
-      select: { id: true, plateNumber: true },
-    });
-    if (!vehicle)
-      throw new NotFoundException(
-        'Active VMMS vehicle not found for BMS maintenance scheduling.',
-      );
-    // The schedule row's startDate is when the recurring schedule was created,
-    // which can be weeks or months before its planned service date. BMS holds
-    // are limited to 14 inclusive calendar days, so reserve the planned service
-    // date itself (the expected return estimate) as a one-day maintenance block.
-    const holdDate = this.formatDateOnly(
-      input.expectedReturnDate ?? input.startDate,
-    )!;
-    const startDate = holdDate;
-    const endDate = holdDate;
-    try {
-      await this.bmsMaintenance.preview(
-        vehicle.id,
-        startDate,
-        endDate,
-      );
-    } catch {
-      throw new ServiceUnavailableException(
-        'BMS booking preview is unavailable.',
-      );
-    }
-    let result: Awaited<
-      ReturnType<BmsMaintenanceHoldsService['requestHold']>
-    >;
-    try {
-      result = await this.bmsMaintenance.requestHold(
-        {
-          scheduleId: input.scheduleId,
-          vehicleId: vehicle.id,
-          vehiclePlate: vehicle.plateNumber,
-          startDate,
-          endDate,
-        },
-        input.requestId,
-      );
-    } catch (error) {
-      if (this.isBlockingBmsMaintenanceConflict(error)) throw error;
-      if (
-        error instanceof ConflictException ||
-        error instanceof ForbiddenException ||
-        error instanceof UnauthorizedException ||
-        error instanceof ServiceUnavailableException
-      ) {
-        throw new ServiceUnavailableException(
-          'BMS could not confirm the maintenance hold; the schedule can be saved with BMS confirmation pending.',
-        );
-      }
-      throw error;
-    }
-    const { hold, conflicts } = result;
-    return {
-      holdRecordId: hold.id,
-      holdId: hold.holdId!,
-      conflicts,
-    };
-  }
-
-  private isBlockingBmsMaintenanceConflict(error: unknown) {
-    if (!(error instanceof ConflictException)) return false;
-    const response = error.getResponse();
-    if (!response || typeof response !== 'object' || !('code' in response))
-      return false;
-    const code = String(response.code).toUpperCase();
-    return (
-      code === 'MAINTENANCE_CONFLICT' ||
-      code === 'BMS_MAINTENANCE_CONFLICT'
-    );
-  }
-
   async create(data: CreateMaintenanceScheduleDto, actor?: ScheduleActor) {
     void actor;
     if (data.status === 'CANCELLED')
@@ -1263,26 +1171,7 @@ export class MaintenanceSchedulesService {
       data,
     );
 
-    const scheduleId = data.bmsScheduleId ?? randomUUID();
-    const bmsHoldRequestId = data.bmsHoldRequestId ?? randomUUID();
-    let bmsHold: Awaited<
-      ReturnType<MaintenanceSchedulesService['prepareBmsMaintenanceHold']>
-    > = null;
-    let deferBmsHold = false;
-    if (this.bmsMaintenance) {
-      try {
-        bmsHold = await this.prepareBmsMaintenanceHold({
-          scheduleId,
-          vehiclePlate: data.vehicleId,
-          startDate,
-          expectedReturnDate: expectedReturn,
-          requestId: bmsHoldRequestId,
-        });
-      } catch (error) {
-        if (!(error instanceof ServiceUnavailableException)) throw error;
-        deferBmsHold = true;
-      }
-    }
+    const scheduleId = randomUUID();
     let schedule: Awaited<
       ReturnType<typeof this.prisma.maintenanceSchedule.create>
     >;
@@ -1330,32 +1219,9 @@ export class MaintenanceSchedulesService {
             totalCost: normalizedCosts.totalCost ?? undefined,
           },
         });
-        if (bmsHold)
-          await this.bmsMaintenance!.queueConfirm(tx, bmsHold.holdId, created);
-        else if (deferBmsHold) {
-          const holdDate = this.formatDateOnly(expectedReturn ?? startDate)!;
-          await this.bmsMaintenance!.queueAcquireHold(tx, {
-            scheduleId: created.id,
-            vehicleId: selectedVehicle.id,
-            vehiclePlate: selectedVehicle.plateNumber,
-            startDate: holdDate,
-            endDate: holdDate,
-            requestId: bmsHoldRequestId,
-            workOrderNumber: created.workOrderNumber,
-          });
-        }
         return created;
       });
     } catch (error) {
-      if (bmsHold)
-        await this.bmsMaintenance
-          ?.queueRelease(bmsHold.holdRecordId)
-          .catch((releaseError) => {
-            this.logger.error(
-              `Could not queue release for BMS hold ${bmsHold.holdId}.`,
-              releaseError instanceof Error ? releaseError.stack : undefined,
-            );
-          });
       return this.handleScheduleWriteConflict(error, data);
     }
 
@@ -1410,11 +1276,6 @@ export class MaintenanceSchedulesService {
       partsCost: costs.partsCost,
       laborCost: costs.laborCost,
       totalCost: costs.totalCost,
-      bmsMaintenance: bmsHold
-        ? { status: 'CONFIRMATION_QUEUED', conflicts: bmsHold.conflicts }
-        : deferBmsHold
-          ? { status: 'AWAITING_BMS_CONFIRMATION', conflicts: [] }
-        : { status: 'NOT_CONNECTED' },
     };
   }
 
@@ -1463,40 +1324,6 @@ export class MaintenanceSchedulesService {
       throw new BadRequestException(
         'A target due date is required for time-based maintenance schedules.',
       );
-    }
-    const proposedReturnDate =
-      proposedTriggerType === MaintenanceTriggerType.TIME
-        ? proposedTargetDueDate
-        : expectedReturnDate(
-            data.expectedReturnDate,
-            beforeUpdate.expectedReturnDate,
-          );
-    const proposedVehiclePlate =
-      data.vehicleId?.trim().toUpperCase() || beforeUpdate.vehicleId;
-    const bmsHoldRequestId = data.bmsHoldRequestId ?? randomUUID();
-    const bmsWindowChanged =
-      proposedVehiclePlate !== beforeUpdate.vehicleId.trim().toUpperCase() ||
-      this.formatDateOnly(proposedStartDate) !==
-        this.formatDateOnly(beforeUpdate.startDate) ||
-      this.formatDateOnly(proposedReturnDate) !==
-        this.formatDateOnly(beforeUpdate.expectedReturnDate);
-    let bmsHold: Awaited<
-      ReturnType<MaintenanceSchedulesService['prepareBmsMaintenanceHold']>
-    > = null;
-    let deferBmsHold = false;
-    if (bmsWindowChanged) {
-      try {
-        bmsHold = await this.prepareBmsMaintenanceHold({
-          scheduleId: beforeUpdate.id,
-          vehiclePlate: proposedVehiclePlate,
-          startDate: proposedStartDate,
-          expectedReturnDate: proposedReturnDate,
-          requestId: bmsHoldRequestId,
-        });
-      } catch (error) {
-        if (!(error instanceof ServiceUnavailableException)) throw error;
-        deferBmsHold = true;
-      }
     }
     const workOrderProgress = this.normalizeWorkOrderProgress(
       data.workOrderProgress ?? data.work_order_progress,
@@ -1655,35 +1482,6 @@ export class MaintenanceSchedulesService {
             totalCost: normalizedCosts.totalCost ?? undefined,
           },
         });
-        if (bmsHold)
-          await this.bmsMaintenance!.queueConfirm(tx, bmsHold.holdId, updated);
-        else if (deferBmsHold && this.bmsMaintenance) {
-          const selectedVehicle = await tx.vehicle.findFirst({
-            where: {
-              plateNumber: updated.vehicleId.trim().toUpperCase(),
-              isActive: true,
-              deletedAt: null,
-            },
-            select: { id: true, plateNumber: true },
-          });
-          if (!selectedVehicle)
-            throw new NotFoundException(
-              'Active VMMS vehicle not found for BMS maintenance scheduling.',
-            );
-          const holdDate = this.formatDateOnly(
-            proposedReturnDate ?? proposedStartDate,
-          )!;
-          await this.bmsMaintenance.queueAcquireHold(tx, {
-            scheduleId: updated.id,
-            vehicleId: selectedVehicle.id,
-            vehiclePlate: selectedVehicle.plateNumber,
-            startDate: holdDate,
-            endDate: holdDate,
-            requestId: bmsHoldRequestId,
-            workOrderNumber: updated.workOrderNumber,
-          });
-        }
-
         const datesChanged =
           this.formatDateOnly(previous.startDate) !==
             this.formatDateOnly(updated.startDate) ||
@@ -1721,15 +1519,6 @@ export class MaintenanceSchedulesService {
         return updated;
       });
     } catch (error) {
-      if (bmsHold)
-        await this.bmsMaintenance
-          ?.queueRelease(bmsHold.holdRecordId)
-          .catch((releaseError) => {
-            this.logger.error(
-              `Could not queue release for BMS hold ${bmsHold.holdId}.`,
-              releaseError instanceof Error ? releaseError.stack : undefined,
-            );
-          });
       return this.handleScheduleWriteConflict(error, data, id);
     }
 
@@ -1786,11 +1575,6 @@ export class MaintenanceSchedulesService {
       partsCost: costs.partsCost,
       laborCost: costs.laborCost,
       totalCost: costs.totalCost,
-      bmsMaintenance: bmsHold
-        ? { status: 'CONFIRMATION_QUEUED', conflicts: bmsHold.conflicts }
-        : deferBmsHold
-          ? { status: 'AWAITING_BMS_CONFIRMATION', conflicts: [] }
-        : { status: 'UNCHANGED' },
     };
   }
 
@@ -1806,7 +1590,6 @@ export class MaintenanceSchedulesService {
       );
     }
 
-    const requestedDueDate = this.parseExtensionDate(data.requestedDueDate);
     const reason = typeof data.reason === 'string' ? data.reason.trim() : '';
     if (!reason || reason.length > 2000) {
       throw new BadRequestException(
@@ -1835,12 +1618,6 @@ export class MaintenanceSchedulesService {
             'A schedule without a target due date cannot be extended.',
           );
         }
-        if (requestedDueDate <= schedule.targetDueDate) {
-          throw new BadRequestException(
-            'The requested target due date must be later than the current target due date.',
-          );
-        }
-
         const [requestCount, pendingRequest] = await Promise.all([
           tx.maintenanceScheduleExtension.count({ where: { scheduleId: id } }),
           tx.maintenanceScheduleExtension.findFirst({
@@ -1868,7 +1645,6 @@ export class MaintenanceSchedulesService {
             actorId: actor.sub,
             actorName: actor.name.trim(),
             actorEmail: actor.email.trim(),
-            requestedDueDate,
             reason,
           },
         });
@@ -1881,14 +1657,15 @@ export class MaintenanceSchedulesService {
             actorName: actor.name.trim(),
             actorEmail: actor.email.trim(),
             previousDueDate: schedule.targetDueDate,
-            requestedDueDate,
+            requestedDueDate: null,
+            approvedDueDate: null,
             reason,
             recordedAt: request.createdAt,
           },
         });
-        await this.notifyScheduleRoles(tx, ['ADMIN'], schedule.id, {
+        await this.notifyScheduleRoles(tx, ['OPERATIONS'], schedule.id, {
           title: 'Schedule extension requested',
-          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name.trim()} requested a new due date of ${this.formatDateOnly(requestedDueDate)}. Reason: ${reason}`,
+          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name.trim()} requested more time. Operations will set a new due date if approved. Reason: ${reason}`,
           type: 'info',
           dedupeKeyPrefix: `maintenance-extension:${request.id}:requested`,
         });
@@ -1897,7 +1674,8 @@ export class MaintenanceSchedulesService {
           id: request.id,
           scheduleId: request.scheduleId,
           actorId: request.actorId,
-          requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+          requestedDueDate: null,
+          approvedDueDate: null,
           reason: request.reason,
           reviewStatus: request.reviewStatus,
           actorName: request.actorName,
@@ -1919,7 +1697,7 @@ export class MaintenanceSchedulesService {
   }
 
   async findPendingExtensionRequests(actor: ScheduleActor, cursor?: string) {
-    this.assertAdminActor(actor);
+    this.assertOperationsActor(actor);
     const pageSize = 50;
     const requests = await this.prisma.maintenanceScheduleExtension.findMany({
       where: {
@@ -1934,6 +1712,7 @@ export class MaintenanceSchedulesService {
         scheduleId: true,
         actorName: true,
         requestedDueDate: true,
+        approvedDueDate: true,
         reason: true,
         createdAt: true,
         schedule: {
@@ -1957,6 +1736,7 @@ export class MaintenanceSchedulesService {
         scheduleId: request.scheduleId,
         actorName: request.actorName,
         requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(request.approvedDueDate),
         reason: request.reason,
         requestedAt: request.createdAt.toISOString(),
         schedule: {
@@ -1989,6 +1769,7 @@ export class MaintenanceSchedulesService {
           actorId: true,
           actorName: true,
           requestedDueDate: true,
+          approvedDueDate: true,
           reason: true,
           reviewStatus: true,
           reviewedByName: true,
@@ -2006,6 +1787,7 @@ export class MaintenanceSchedulesService {
           actorName: true,
           previousDueDate: true,
           requestedDueDate: true,
+          approvedDueDate: true,
           reason: true,
           recordedAt: true,
         },
@@ -2032,6 +1814,7 @@ export class MaintenanceSchedulesService {
         actorId: request.actorId,
         actorName: request.actorName,
         requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(request.approvedDueDate),
         reason: request.reason,
         reviewStatus: request.reviewStatus,
         reviewedByName: request.reviewedByName,
@@ -2045,6 +1828,7 @@ export class MaintenanceSchedulesService {
         actorName: event.actorName,
         previousDueDate: this.formatDateOnly(event.previousDueDate),
         requestedDueDate: this.formatDateOnly(event.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(event.approvedDueDate),
         reason: event.reason,
         recordedAt: event.recordedAt.toISOString(),
       })),
@@ -2130,6 +1914,7 @@ export class MaintenanceSchedulesService {
           actorEmail: actor.email.trim(),
           previousDueDate: schedule.targetDueDate,
           requestedDueDate: request.requestedDueDate,
+          approvedDueDate: request.approvedDueDate,
           reason: request.reason,
           recordedAt: cancelledAt,
         },
@@ -2140,6 +1925,7 @@ export class MaintenanceSchedulesService {
         actorId: request.actorId,
         actorName: request.actorName,
         requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(request.approvedDueDate),
         reason: request.reason,
         reviewStatus: MaintenanceScheduleExtensionReviewStatus.CANCELLED,
         reviewedByName: null,
@@ -2155,18 +1941,23 @@ export class MaintenanceSchedulesService {
     requestId: string,
     decision: 'APPROVE' | 'REJECT',
     reviewReason: unknown,
+    targetDueDateInput: unknown,
     actor: ScheduleActor,
   ) {
-    this.assertAdminActor(actor);
+    this.assertOperationsActor(actor);
     if (!actor.name?.trim() || !actor.email?.trim()) {
       throw new ForbiddenException(
-        'An authenticated Admin identity is required.',
+        'An authenticated Operations identity is required.',
       );
     }
     if (decision !== 'APPROVE' && decision !== 'REJECT') {
       throw new BadRequestException('A valid extension decision is required.');
     }
     const reason = typeof reviewReason === 'string' ? reviewReason.trim() : '';
+    const targetDueDate =
+      decision === 'APPROVE'
+        ? this.parseExtensionDate(targetDueDateInput)
+        : null;
     if (decision === 'REJECT' && (!reason || reason.length > 2000)) {
       throw new BadRequestException(
         'A rejection reason of 1 to 2000 characters is required.',
@@ -2199,16 +1990,17 @@ export class MaintenanceSchedulesService {
         }
         if (
           !schedule.targetDueDate ||
-          request.requestedDueDate <= schedule.targetDueDate
+          !targetDueDate ||
+          targetDueDate <= schedule.targetDueDate
         ) {
           throw new ConflictException(
-            'The requested date no longer extends the current target due date.',
+            'The Operations-selected date must be later than the current target due date.',
           );
         }
 
         const resumeWork =
           schedule.status === MaintenanceStatus.OVERDUE &&
-          this.formatDateOnly(request.requestedDueDate)! >=
+          this.formatDateOnly(targetDueDate)! >=
             this.manilaTodayDate(now);
         nextStatus = resumeWork
           ? MaintenanceStatus.IN_PROGRESS
@@ -2222,7 +2014,7 @@ export class MaintenanceSchedulesService {
             targetDueDate: schedule.targetDueDate,
           },
           data: {
-            targetDueDate: request.requestedDueDate,
+            targetDueDate,
             ...(resumeWork
               ? {
                   status: MaintenanceStatus.IN_PROGRESS,
@@ -2249,7 +2041,7 @@ export class MaintenanceSchedulesService {
             previousStartDate: schedule.startDate,
             newStartDate: schedule.startDate,
             previousTargetDueDate: schedule.targetDueDate,
-            newTargetDueDate: request.requestedDueDate,
+            newTargetDueDate: targetDueDate,
             changedAt: now,
           },
         });
@@ -2271,6 +2063,7 @@ export class MaintenanceSchedulesService {
           reviewedByName: actor.name.trim(),
           reviewedByEmail: actor.email.trim(),
           reviewReason: decision === 'REJECT' ? reason : null,
+          ...(decision === 'APPROVE' ? { approvedDueDate: targetDueDate } : {}),
           reviewedAt: now,
         },
       });
@@ -2292,6 +2085,7 @@ export class MaintenanceSchedulesService {
           actorEmail: actor.email.trim(),
           previousDueDate: schedule.targetDueDate,
           requestedDueDate: request.requestedDueDate,
+          approvedDueDate: targetDueDate,
           reason: decision === 'REJECT' ? reason : null,
           recordedAt: now,
         },
@@ -2303,7 +2097,7 @@ export class MaintenanceSchedulesService {
             : 'Schedule extension rejected',
         message:
           decision === 'APPROVE'
-            ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your requested due date of ${this.formatDateOnly(request.requestedDueDate)} was approved.`
+            ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): Operations approved your extension and set the new due date to ${this.formatDateOnly(targetDueDate)}.`
             : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule extension was rejected. Reason: ${reason}`,
         type: decision === 'APPROVE' ? 'info' : 'warning',
         dedupeKeyPrefix: `maintenance-extension:${request.id}:${decision.toLowerCase()}`,
@@ -2314,9 +2108,10 @@ export class MaintenanceSchedulesService {
         scheduleId: id,
         reviewStatus,
         requestedDueDate: this.formatDateOnly(request.requestedDueDate),
+        approvedDueDate: this.formatDateOnly(targetDueDate),
         targetDueDate: this.formatDateOnly(
           decision === 'APPROVE'
-            ? request.requestedDueDate
+            ? targetDueDate
             : schedule.targetDueDate,
         ),
         status: nextStatus,
@@ -2551,19 +2346,6 @@ export class MaintenanceSchedulesService {
               ? 'The maintenance log changed. Refresh before approving the void request.'
               : 'The schedule can no longer be cancelled because its status changed or work has started.',
           );
-        }
-        if (!isMaintenanceLogVoid && this.bmsMaintenance) {
-          const vehicle = await tx.vehicle.findFirst({
-            where: { plateNumber: schedule.vehicleId },
-            select: { id: true },
-          });
-          if (vehicle) {
-            await this.bmsMaintenance.queueCancellation(tx, {
-              scheduleId: schedule.id,
-              vmmsVehicleId: vehicle.id,
-              workOrderNumber: schedule.workOrderNumber,
-            });
-          }
         }
       }
 
@@ -3343,19 +3125,47 @@ export class MaintenanceSchedulesService {
             >,
           )
         : [];
+    const changedItems = Array.isArray(progressRecord.executionItems)
+      ? progressRecord.executionItems.filter(
+          (item): item is Record<string, unknown> =>
+            isRecord(item) && item.status === 'changed',
+        )
+      : [];
+    const partDetailsById =
+      progressRecord.partDetails &&
+      typeof progressRecord.partDetails === 'object'
+        ? (progressRecord.partDetails as Record<string, unknown>)
+        : {};
+    const hasIncompleteParts = changedItems.some((item) => {
+      const entry = partDetailsById[String(item.id)];
+      if (!isRecord(entry)) return true;
+      const unitPrice = this.normalizeCostValue(entry.materialCost);
+      return (
+        typeof entry.partsUsed !== 'string' ||
+        !entry.partsUsed.trim() ||
+        !Number.isFinite(Number(entry.quantity)) ||
+        Number(entry.quantity) <= 0 ||
+        unitPrice == null ||
+        unitPrice < 0
+      );
+    });
     const partsCost = this.calculateItemizedPartsCost(
       progressRecord.partDetails,
-      action === 'SUBMIT',
+      action === 'APPROVE',
       progressRecord.executionItems,
     );
     const normalizedCosts = {
       partsCost:
         action === 'SUBMIT' || partDetails.length
-          ? Number(partsCost.toFixed(2))
+          ? hasIncompleteParts
+            ? null
+            : Number(partsCost.toFixed(2))
           : this.normalizeCostValue(accessible.partsCost),
       laborCost,
       totalCost:
-        laborCost == null
+        hasIncompleteParts
+          ? null
+          : laborCost == null
           ? this.normalizeCostValue(accessible.totalCost)
           : Number((partsCost + laborCost).toFixed(2)),
     };
@@ -3367,9 +3177,9 @@ export class MaintenanceSchedulesService {
         ? { completedAt: new Date() }
         : {}),
       ...(action === 'SUBMIT' ? { odometerReading: serviceOdometer } : {}),
-      partsCost: normalizedCosts.partsCost ?? undefined,
-      laborCost: normalizedCosts.laborCost ?? undefined,
-      totalCost: normalizedCosts.totalCost ?? undefined,
+      partsCost: normalizedCosts.partsCost,
+      laborCost: normalizedCosts.laborCost,
+      totalCost: normalizedCosts.totalCost,
     };
 
     if (action === 'SUBMIT' && !accessible.logNumber) {
