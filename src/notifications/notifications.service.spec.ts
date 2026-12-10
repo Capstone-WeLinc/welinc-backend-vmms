@@ -123,7 +123,10 @@ describe('NotificationsService inbox', () => {
     ).toEqual(
       expect.objectContaining({
         userId,
-        schedule: { deletedAt: null, assignedMechanicId: userId },
+        schedule: {
+          deletedAt: null,
+          OR: [{ assignedMechanicId: userId }, { chiefMechanicId: userId }],
+        },
       }),
     );
     expect(prisma.notification.count).toHaveBeenNthCalledWith(
@@ -135,7 +138,10 @@ describe('NotificationsService inbox', () => {
       expect.objectContaining({
         where: {
           userId,
-          schedule: { deletedAt: null, assignedMechanicId: userId },
+          schedule: {
+            deletedAt: null,
+            OR: [{ assignedMechanicId: userId }, { chiefMechanicId: userId }],
+          },
         },
       }),
     );
@@ -331,7 +337,10 @@ describe('NotificationsService inbox', () => {
           id: notificationId,
           userId,
           readAt: null,
-          schedule: { deletedAt: null, assignedMechanicId: userId },
+          schedule: {
+            deletedAt: null,
+            OR: [{ assignedMechanicId: userId }, { chiefMechanicId: userId }],
+          },
         },
       }),
     );
@@ -387,7 +396,10 @@ describe('NotificationsService inbox', () => {
         where: {
           userId,
           readAt: null,
-          schedule: { deletedAt: null, assignedMechanicId: userId },
+          schedule: {
+            deletedAt: null,
+            OR: [{ assignedMechanicId: userId }, { chiefMechanicId: userId }],
+          },
         },
       }),
     );

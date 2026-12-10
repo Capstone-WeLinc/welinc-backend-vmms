@@ -34,7 +34,11 @@ describe('work order ownership', () => {
     await expect(service.findAll(actor())).rejects.toThrow('missing column');
     expect(prisma.maintenanceSchedule.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { deletedAt: null, assignedMechanicId: 'mechanic-a' },
+        where: {
+          deletedAt: null,
+          assignedMechanicId: 'mechanic-a',
+          status: { not: 'CANCELLED' },
+        },
       }),
     );
     expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();

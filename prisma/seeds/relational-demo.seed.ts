@@ -489,24 +489,36 @@ export async function seedRelationalDemoData(
   const assignedSchedule = schedulesByIdentity.get(
     'nre-brake-inspection-upcoming',
   );
-  if (assignedSchedule?.assignedMechanicId) {
-    await prisma.maintenanceNotification.upsert({
-      where: { id: seedId('maintenance-notification:nre-brake-created') },
-      update: {
-        userId: assignedSchedule.assignedMechanicId,
-        scheduleId: assignedSchedule.id,
-        kind: 'CREATED',
-        message: `A maintenance work order has been assigned to you: ${assignedSchedule.title} (${assignedSchedule.vehicleId}).`,
-        readAt: null,
-      },
-      create: {
-        id: seedId('maintenance-notification:nre-brake-created'),
-        userId: assignedSchedule.assignedMechanicId,
-        scheduleId: assignedSchedule.id,
-        kind: 'CREATED',
-        message: `A maintenance work order has been assigned to you: ${assignedSchedule.title} (${assignedSchedule.vehicleId}).`,
-      },
-    });
+  if (assignedSchedule) {
+    const assignedRecipients = [
+      ...new Set(
+        [assignedSchedule.assignedMechanicId, assignedSchedule.chiefMechanicId]
+          .filter((userId): userId is string => Boolean(userId)),
+      ),
+    ];
+    for (const userId of assignedRecipients) {
+      const notificationId =
+        userId === assignedSchedule.assignedMechanicId
+          ? seedId('maintenance-notification:nre-brake-created')
+          : seedId('maintenance-notification:nre-brake-created:chief');
+      await prisma.maintenanceNotification.upsert({
+        where: { id: notificationId },
+        update: {
+          userId,
+          scheduleId: assignedSchedule.id,
+          kind: 'CREATED',
+          message: `A maintenance work order has been assigned to you: ${assignedSchedule.title} (${assignedSchedule.vehicleId}).`,
+          readAt: null,
+        },
+        create: {
+          id: notificationId,
+          userId,
+          scheduleId: assignedSchedule.id,
+          kind: 'CREATED',
+          message: `A maintenance work order has been assigned to you: ${assignedSchedule.title} (${assignedSchedule.vehicleId}).`,
+        },
+      });
+    }
   }
 
   const missingFuelVehicle = fuelDemoPlates.find(
@@ -879,6 +891,15 @@ export async function seedRelationalDemoData(
     await prisma.scheduledFleetReport.updateMany({ where: { id }, data });
   }
 
+  const overdueSchedule = requiredSchedule(
+    'wob-brake-inspection-odometer-overdue',
+  );
+  const overdueRecipients = [
+    ...new Set(
+      [overdueSchedule.chiefMechanicId, overdueSchedule.assignedMechanicId]
+        .filter((userId): userId is string => Boolean(userId)),
+    ),
+  ];
   const notifications = [
     ...(hasSyntheticFuelAnomaly
       ? [
@@ -892,18 +913,24 @@ export async function seedRelationalDemoData(
           },
         ]
       : []),
-    {
-      id: seedId('notification:maintenance:overdue-demo'),
-      userId: admin.authUserId,
+    ...overdueRecipients.map((userId) => ({
+      id:
+        userId === overdueSchedule.chiefMechanicId
+          ? seedId('notification:maintenance:overdue-demo')
+          : seedId('notification:maintenance:overdue-demo:mechanic'),
+      userId,
       title: 'Maintenance overdue follow-up',
-      message: `Work order ${requiredSchedule('wob-brake-inspection-odometer-overdue').workOrderNumber} is overdue. Review its status and expected completion date.`,
+      message: `Work order ${overdueSchedule.workOrderNumber} is overdue. Review its status and expected completion date.`,
       type: 'warning',
-      dedupeKey: 'vmms-demo:maintenance-overdue',
-      maintenanceScheduleId: requiredSchedule(
-        'wob-brake-inspection-odometer-overdue',
-      ).id,
-    },
+      category: 'MAINTENANCE',
+      eventCode: 'MAINTENANCE_ESCALATION',
+      actionType: 'MAINTENANCE_SCHEDULE',
+      actionTargetId: overdueSchedule.id,
+      dedupeKey: `maintenance-escalation:${overdueSchedule.id}:day-1:${userId}`,
+      maintenanceScheduleId: overdueSchedule.id,
+    })),
   ];
+
   await Promise.all(
     notifications.map(({ id, ...data }) =>
       prisma.notification.upsert({

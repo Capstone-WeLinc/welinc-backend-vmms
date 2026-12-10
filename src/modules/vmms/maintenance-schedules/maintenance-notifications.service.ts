@@ -37,42 +37,64 @@ export class MaintenanceNotificationsService {
         ODOMETER_BUFFER: 'Maintenance is approaching its odometer limit',
       };
       for (const schedule of schedules) {
-        if (!schedule.assignedMechanicId) continue;
-        const recipients = await this.prisma.vmmsPerson.findMany({
-          where: {
-            authUserId: schedule.assignedMechanicId,
-            isActive: true,
-            deleted: false,
-            erased: false,
-            roles: { has: 'MECHANIC' },
-          },
-          select: { authUserId: true, temporaryRoles: true },
-        });
-        const mechanic = recipients.find(
-          (recipient) => !recipient.temporaryRoles.includes('MECHANIC'),
-        );
-        if (!mechanic) continue;
+        const recipientIds = new Set<string>();
+        if (schedule.assignedMechanicId) {
+          const mechanics = await this.prisma.vmmsPerson.findMany({
+            where: {
+              authUserId: schedule.assignedMechanicId,
+              isActive: true,
+              deleted: false,
+              erased: false,
+              roles: { has: 'MECHANIC' },
+            },
+            select: { authUserId: true, temporaryRoles: true },
+          });
+          const mechanic = mechanics.find(
+            (recipient) => !recipient.temporaryRoles.includes('MECHANIC'),
+          );
+          if (mechanic) recipientIds.add(mechanic.authUserId);
+        }
+        if (schedule.chiefMechanicId) {
+          const chiefs = await this.prisma.vmmsPerson.findMany({
+            where: {
+              authUserId: schedule.chiefMechanicId,
+              isActive: true,
+              deleted: false,
+              erased: false,
+              roles: { has: 'CHIEF_MECHANIC' },
+            },
+            select: { authUserId: true, temporaryRoles: true },
+          });
+          const chief = chiefs.find(
+            (recipient) =>
+              !recipient.temporaryRoles.includes('CHIEF_MECHANIC'),
+          );
+          if (chief) recipientIds.add(chief.authUserId);
+        }
+        if (!recipientIds.size) continue;
         for (const kind of scheduleEvents(
           schedule,
           readings.get(schedule.vehicleId) ?? null,
         )) {
-          await this.prisma.maintenanceNotification.upsert({
-            where: {
-              userId_scheduleId_kind: {
-                userId: mechanic.authUserId,
+          for (const userId of recipientIds) {
+            await this.prisma.maintenanceNotification.upsert({
+              where: {
+                userId_scheduleId_kind: {
+                  userId,
+                  scheduleId: schedule.id,
+                  kind,
+                },
+              },
+              update: {},
+              create: {
+                userId,
                 scheduleId: schedule.id,
                 kind,
+                message: `${descriptions[kind]}: ${schedule.title} (${schedule.vehicleId}).`,
+                channelsQueuedAt: null,
               },
-            },
-            update: {},
-            create: {
-              userId: mechanic.authUserId,
-              scheduleId: schedule.id,
-              kind,
-              message: `${descriptions[kind]}: ${schedule.title} (${schedule.vehicleId}).`,
-              channelsQueuedAt: null,
-            },
-          });
+            });
+          }
         }
       }
     } catch (error) {
@@ -94,7 +116,13 @@ export class MaintenanceNotificationsService {
       });
       const people = await this.prisma.vmmsPerson.findMany({
         where: { isActive: true, deleted: false, erased: false },
-        select: { authUserId: true, roles: true, temporaryRoles: true },
+        select: {
+          authUserId: true,
+          name: true,
+          email: true,
+          roles: true,
+          temporaryRoles: true,
+        },
       });
       const stages = [
         {
@@ -135,12 +163,28 @@ export class MaintenanceNotificationsService {
         );
         for (const stage of stages) {
           if (daysOverdue < stage.days) continue;
-          // The assigned mechanic receives every work-order escalation; additional recipients follow the stage policy.
+          // The schedule assignment is authoritative for its mechanic and chief. Use those IDs directly so a stale or missing person snapshot cannot drop the assigned recipients.
+          const recipientIds = new Set<string>(
+            [schedule.assignedMechanicId, schedule.chiefMechanicId].filter(
+              (userId): userId is string => Boolean(userId),
+            ),
+          );
+          if (!schedule.chiefMechanicId && schedule.chiefMechanic?.trim()) {
+            const legacyChiefLabel = schedule.chiefMechanic
+              .trim()
+              .toLowerCase();
+            const legacyChiefMatches = people.filter((person) =>
+              person.roles.includes('CHIEF_MECHANIC') &&
+              !person.temporaryRoles.includes('CHIEF_MECHANIC') &&
+              [person.name, person.email].some(
+                (value) => value?.trim().toLowerCase() === legacyChiefLabel,
+              ),
+            );
+            if (legacyChiefMatches.length === 1) {
+              recipientIds.add(legacyChiefMatches[0].authUserId);
+            }
+          }
           const recipients = people.filter((person) => {
-            const assignedMechanic =
-              person.authUserId === schedule.assignedMechanicId &&
-              person.roles.includes('MECHANIC') &&
-              !person.temporaryRoles.includes('MECHANIC');
             const stageRecipient = person.roles.some(
               (role) =>
                 (stage.roles as readonly string[]).includes(role) &&
@@ -150,13 +194,16 @@ export class MaintenanceNotificationsService {
                 (role !== 'MECHANIC' ||
                   person.authUserId === schedule.assignedMechanicId),
             );
-            return assignedMechanic || stageRecipient;
+            return stageRecipient;
           });
-          if (!recipients.length) continue;
+          for (const recipient of recipients) {
+            recipientIds.add(recipient.authUserId);
+          }
+          if (!recipientIds.size) continue;
           const workOrder = schedule.workOrderNumber || schedule.title;
           await this.prisma.notification.createMany({
-            data: recipients.map((person) => ({
-              userId: person.authUserId,
+            data: [...recipientIds].map((userId) => ({
+              userId,
               maintenanceScheduleId: schedule.id,
               title: stage.title,
               message: `${stage.critical ? 'Critical: ' : ''}${workOrder} is ${daysOverdue} day(s) overdue. The work-order status remains ${schedule.status}.`,
@@ -165,7 +212,7 @@ export class MaintenanceNotificationsService {
               eventCode: 'MAINTENANCE_ESCALATION',
               actionType: 'MAINTENANCE_SCHEDULE',
               actionTargetId: schedule.id,
-              dedupeKey: `maintenance-escalation:${schedule.id}:day-${stage.days}:${person.authUserId}`,
+              dedupeKey: `maintenance-escalation:${schedule.id}:day-${stage.days}:${userId}`,
             })),
             skipDuplicates: true,
           });
@@ -183,7 +230,10 @@ export class MaintenanceNotificationsService {
     return this.prisma.maintenanceNotification.findMany({
       where: {
         userId,
-        schedule: { deletedAt: null, assignedMechanicId: userId },
+        schedule: {
+          deletedAt: null,
+          OR: [{ assignedMechanicId: userId }, { chiefMechanicId: userId }],
+        },
       },
       select: {
         id: true,
@@ -204,7 +254,10 @@ export class MaintenanceNotificationsService {
         id,
         userId,
         readAt: null,
-        schedule: { deletedAt: null, assignedMechanicId: userId },
+        schedule: {
+          deletedAt: null,
+          OR: [{ assignedMechanicId: userId }, { chiefMechanicId: userId }],
+        },
       },
       data: { readAt: new Date() },
     });
