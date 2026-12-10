@@ -860,6 +860,8 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       outsourcedProvider: 'South Luzon Truck Center (Casa)',
     },
     {
+      // Keep a real mechanic and Chief assigned so role-scoped lists exercise
+      // the rule that cancelled work orders stay out of field views.
       identity: 'pxw-general-inspection-cancelled',
       vehiclePlate: 'PXW 382',
       title: 'General Inspection',

@@ -101,6 +101,11 @@ function afterPosition(position?: CursorPosition) {
   };
 }
 
+const workOrderRecipientSchedule = (userId: string) => ({
+  deletedAt: null,
+  OR: [{ assignedMechanicId: userId }, { chiefMechanicId: userId }],
+});
+
 @Injectable()
 export class NotificationsService {
   constructor(
@@ -122,7 +127,7 @@ export class NotificationsService {
     };
     const maintenanceWhere: Prisma.MaintenanceNotificationWhereInput = {
       userId,
-      schedule: { deletedAt: null, assignedMechanicId: userId },
+      schedule: workOrderRecipientSchedule(userId),
       ...(readState === 'UNREAD' ? { readAt: null } : {}),
       ...(readState === 'READ' ? { readAt: { not: null } } : {}),
       ...afterPosition(cursor?.maintenance),
@@ -167,14 +172,14 @@ export class NotificationsService {
       this.prisma.maintenanceNotification.count({
         where: {
           userId,
-          schedule: { deletedAt: null, assignedMechanicId: userId },
+          schedule: workOrderRecipientSchedule(userId),
         },
       }),
       this.prisma.maintenanceNotification.count({
         where: {
           userId,
           readAt: null,
-          schedule: { deletedAt: null, assignedMechanicId: userId },
+          schedule: workOrderRecipientSchedule(userId),
         },
       }),
     ]);
@@ -271,7 +276,7 @@ export class NotificationsService {
               id: notificationId,
               userId,
               readAt: null,
-              schedule: { deletedAt: null, assignedMechanicId: userId },
+              schedule: workOrderRecipientSchedule(userId),
             },
             data: { readAt: new Date() },
           });
@@ -287,7 +292,7 @@ export class NotificationsService {
                 id: notificationId,
                 userId,
                 readAt: { not: null },
-                schedule: { deletedAt: null, assignedMechanicId: userId },
+                schedule: workOrderRecipientSchedule(userId),
               },
               select: { id: true },
             });
@@ -319,7 +324,7 @@ export class NotificationsService {
               id: notificationId,
               userId,
               readAt: { not: null },
-              schedule: { deletedAt: null, assignedMechanicId: userId },
+              schedule: workOrderRecipientSchedule(userId),
             },
             data: { readAt: null },
           });
@@ -336,7 +341,7 @@ export class NotificationsService {
                 id: notificationId,
                 userId,
                 readAt: null,
-                schedule: { deletedAt: null, assignedMechanicId: userId },
+                schedule: workOrderRecipientSchedule(userId),
               },
               select: { id: true },
             });
@@ -350,14 +355,14 @@ export class NotificationsService {
         this.prisma.maintenanceNotification.count({
           where: {
             userId,
-            schedule: { deletedAt: null, assignedMechanicId: userId },
+            schedule: workOrderRecipientSchedule(userId),
           },
         }),
         this.prisma.maintenanceNotification.count({
           where: {
             userId,
             readAt: null,
-            schedule: { deletedAt: null, assignedMechanicId: userId },
+            schedule: workOrderRecipientSchedule(userId),
           },
         }),
       ]);
@@ -380,7 +385,7 @@ export class NotificationsService {
         where: {
           userId,
           readAt: null,
-          schedule: { deletedAt: null, assignedMechanicId: userId },
+          schedule: workOrderRecipientSchedule(userId),
         },
         data: { readAt: new Date() },
       }),
