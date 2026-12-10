@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   MaintenanceApprovalStatus,
   MaintenanceStatus,
@@ -244,6 +248,9 @@ export class MaintenanceCostingService {
           model: true,
           isActive: true,
           garage: { select: { name: true } },
+          maintenanceCostingThreshold: {
+            select: { threshold: true, updatedAt: true },
+          },
         },
         orderBy: { plateNumber: 'asc' },
       }),
@@ -323,11 +330,22 @@ export class MaintenanceCostingService {
       const totalCost = Math.round((totals.get(vehicle.id) ?? 0) * 100) / 100;
       const months = monthlyTotals.get(vehicle.id) ?? new Map<string, number>();
       const lastMonth = manilaMonthKey(toInclusive);
+      const overrideThreshold = decimalNumber(
+        vehicle.maintenanceCostingThreshold?.threshold,
+      );
+      const effectiveThreshold = overrideThreshold ?? threshold;
+      const thresholdSource =
+        overrideThreshold != null
+          ? 'VEHICLE_OVERRIDE'
+          : threshold != null
+            ? 'FLEET_DEFAULT'
+            : 'UNCONFIGURED';
       const recurringHighCost =
-        threshold != null &&
+        effectiveThreshold != null &&
         [0, 1, 2].every(
           (offset) =>
-            (months.get(monthOffset(lastMonth, -offset)) ?? 0) > threshold,
+            (months.get(monthOffset(lastMonth, -offset)) ?? 0) >
+            effectiveThreshold,
         );
       return {
         vehicleId: vehicle.id,
@@ -337,7 +355,10 @@ export class MaintenanceCostingService {
         garageName: vehicle.garage?.name ?? null,
         isActive: vehicle.isActive,
         totalCost,
-        flagged: threshold != null && totalCost > threshold,
+        overrideThreshold,
+        effectiveThreshold,
+        thresholdSource,
+        flagged: effectiveThreshold != null && totalCost > effectiveThreshold,
         recurringHighCost,
         records: recordsByVehicle.get(vehicle.id) ?? [],
       };
@@ -430,6 +451,153 @@ export class MaintenanceCostingService {
     });
   }
 
+  async getThresholdSettings() {
+    const [setting, vehicles] = await Promise.all([
+      this.prisma.maintenanceCostingSetting.findUnique({
+        where: { id: 'default' },
+        select: { threshold: true, updatedAt: true },
+      }),
+      this.prisma.vehicle.findMany({
+        where: { deletedAt: null },
+        select: {
+          id: true,
+          plateNumber: true,
+          make: true,
+          model: true,
+          isActive: true,
+          maintenanceCostingThreshold: {
+            select: { threshold: true, updatedAt: true },
+          },
+        },
+        orderBy: { plateNumber: 'asc' },
+      }),
+    ]);
+    const fleetThreshold = decimalNumber(setting?.threshold);
+
+    return {
+      fleetThreshold,
+      fleetUpdatedAt: setting?.updatedAt ?? null,
+      vehicles: vehicles.map((vehicle) => {
+        const overrideThreshold = decimalNumber(
+          vehicle.maintenanceCostingThreshold?.threshold,
+        );
+        const effectiveThreshold = overrideThreshold ?? fleetThreshold;
+        return {
+          vehicleId: vehicle.id,
+          plateNumber: vehicle.plateNumber,
+          make: vehicle.make,
+          model: vehicle.model,
+          isActive: vehicle.isActive,
+          overrideThreshold,
+          effectiveThreshold,
+          thresholdSource:
+            overrideThreshold != null
+              ? 'VEHICLE_OVERRIDE'
+              : fleetThreshold != null
+                ? 'FLEET_DEFAULT'
+                : 'UNCONFIGURED',
+          updatedAt: vehicle.maintenanceCostingThreshold?.updatedAt ?? null,
+        };
+      }),
+    };
+  }
+
+  async setVehicleThreshold(
+    vehicleId: string,
+    value: number,
+    actor: MaintenanceCostingActor,
+  ) {
+    if (
+      !Number.isFinite(value) ||
+      value <= 0 ||
+      value > 9999999999.99 ||
+      Math.abs(value * 100 - Math.round(value * 100)) > 1e-8
+    ) {
+      throw new BadRequestException(
+        'Threshold must be a positive amount with at most two decimal places.',
+      );
+    }
+    const threshold = new Prisma.Decimal(value.toFixed(2));
+    return this.prisma.$transaction(async (tx) => {
+      const vehicle = await tx.vehicle.findFirst({
+        where: { id: vehicleId, deletedAt: null },
+        select: { id: true, plateNumber: true },
+      });
+      if (!vehicle) throw new NotFoundException('Vehicle not found.');
+
+      const previous = await tx.maintenanceCostingVehicleThreshold.findUnique({
+        where: { vehicleId },
+      });
+      const saved = await tx.maintenanceCostingVehicleThreshold.upsert({
+        where: { vehicleId },
+        create: {
+          vehicleId,
+          threshold,
+          updatedById: actor.sub,
+          updatedByEmail: actor.email,
+        },
+        update: {
+          threshold,
+          updatedById: actor.sub,
+          updatedByEmail: actor.email,
+        },
+      });
+      await tx.maintenanceCostingVehicleThresholdAudit.create({
+        data: {
+          vehicleId,
+          vehiclePlate: vehicle.plateNumber,
+          action: 'SET',
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          previousThreshold: previous?.threshold ?? null,
+          newThreshold: threshold,
+        },
+      });
+      return {
+        vehicleId,
+        overrideThreshold:
+          decimalNumber(saved.threshold) ?? Number(value.toFixed(2)),
+        updatedAt: saved.updatedAt,
+      };
+    });
+  }
+
+  async clearVehicleThreshold(
+    vehicleId: string,
+    actor: MaintenanceCostingActor,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const vehicle = await tx.vehicle.findFirst({
+        where: { id: vehicleId, deletedAt: null },
+        select: { id: true, plateNumber: true },
+      });
+      if (!vehicle) throw new NotFoundException('Vehicle not found.');
+
+      const previous = await tx.maintenanceCostingVehicleThreshold.findUnique({
+        where: { vehicleId },
+      });
+      if (!previous) {
+        return { vehicleId, overrideThreshold: null, cleared: false };
+      }
+
+      await tx.maintenanceCostingVehicleThreshold.delete({
+        where: { vehicleId },
+      });
+      await tx.maintenanceCostingVehicleThresholdAudit.create({
+        data: {
+          vehicleId,
+          vehiclePlate: vehicle.plateNumber,
+          action: 'CLEAR',
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          previousThreshold: previous.threshold,
+          newThreshold: null,
+        },
+      });
+      return { vehicleId, overrideThreshold: null, cleared: true };
+    });
+  }
+
   async exportXlsx(
     from: string,
     to: string,
@@ -459,6 +627,8 @@ export class MaintenanceCostingService {
       'Current Garage',
       'Completed Cost (PHP)',
       'Completed Records',
+      'Effective Threshold (PHP)',
+      'Threshold Source',
       'High-Cost Flag',
       'Recurring High-Cost Candidate',
     ]);
@@ -470,6 +640,12 @@ export class MaintenanceCostingService {
         truck.garageName ?? 'Unclassified',
         truck.totalCost,
         truck.records.length,
+        truck.effectiveThreshold ?? '',
+        truck.thresholdSource === 'VEHICLE_OVERRIDE'
+          ? 'Vehicle override'
+          : truck.thresholdSource === 'FLEET_DEFAULT'
+            ? 'Fleet default'
+            : 'Not configured',
         truck.flagged ? 'Yes' : 'No',
         truck.recurringHighCost ? 'Yes' : 'No',
       ]);
@@ -488,6 +664,7 @@ export class MaintenanceCostingService {
     ]);
     summary.getRow(6).font = { bold: true };
     summary.getColumn(5).numFmt = '"₱"#,##0.00';
+    summary.getColumn(7).numFmt = '"₱"#,##0.00';
     summary.getColumn(5).width = 22;
     summary.columns.forEach((column) => {
       column.width = Math.max(column.width ?? 12, 16);
