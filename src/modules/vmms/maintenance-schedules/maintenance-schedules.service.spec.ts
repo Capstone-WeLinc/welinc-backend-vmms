@@ -126,6 +126,8 @@ describe('MaintenanceSchedulesService', () => {
 
     const mechanicResult = await service.findAll({
       sub: 'mechanic-1',
+      name: 'Test Mechanic',
+      email: 'mechanic@example.invalid',
       system: 'VMMS',
       roles: [{ role: 'MECHANIC', system: 'VMMS' }],
     });
@@ -133,21 +135,35 @@ describe('MaintenanceSchedulesService', () => {
     expect(mechanicResult[0]).not.toHaveProperty('laborCost');
     expect(mechanicResult[0]).not.toHaveProperty('totalCost');
     expect(mechanicResult[0].workOrderProgress).toMatchObject({
-      partDetails: { belt: { attachments: [{ id: 'photo-1', name: 'belt.jpg' }] } },
+      partDetails: {
+        belt: { attachments: [{ id: 'photo-1', name: 'belt.jpg' }] },
+      },
     });
-    expect(mechanicResult[0].workOrderProgress.partDetails.belt).not.toHaveProperty('partsUsed');
-    expect(mechanicResult[0].workOrderProgress.partDetails.belt).not.toHaveProperty('quantity');
-    expect(mechanicResult[0].workOrderProgress.partDetails.belt).not.toHaveProperty('materialCost');
+    const mechanicPartDetails = (
+      mechanicResult[0].workOrderProgress as {
+        partDetails: Record<string, Record<string, unknown>>;
+      }
+    ).partDetails;
+    expect(mechanicPartDetails.belt).not.toHaveProperty('partsUsed');
+    expect(mechanicPartDetails.belt).not.toHaveProperty('quantity');
+    expect(mechanicPartDetails.belt).not.toHaveProperty('materialCost');
 
     const chiefResult = await service.findAll({
       sub: 'chief-1',
+      name: 'Test Chief',
+      email: 'chief@example.invalid',
       system: 'VMMS',
       roles: [{ role: 'CHIEF_MECHANIC', system: 'VMMS' }],
     });
     expect(chiefResult[0].partsCost).toBe(125.5);
     expect(chiefResult[0].laborCost).toBe(45.25);
     expect(chiefResult[0].totalCost).toBe(170.75);
-    expect(chiefResult[0].workOrderProgress.partDetails.belt).toMatchObject({
+    const chiefPartDetails = (
+      chiefResult[0].workOrderProgress as {
+        partDetails: Record<string, Record<string, unknown>>;
+      }
+    ).partDetails;
+    expect(chiefPartDetails.belt).toMatchObject({
       partsUsed: 'Drive belt',
       quantity: '1',
       materialCost: '125.50',

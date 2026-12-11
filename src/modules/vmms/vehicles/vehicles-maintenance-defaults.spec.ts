@@ -1,4 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
+import { BmsAvailabilityService } from '../integrations/bms/bms-availability.service';
+import { BmsFleetChangesService } from '../integrations/bms/bms-fleet-changes.service';
 import { PrismaService } from '../../../shared/prisma.service';
 import { VehiclesService } from './vehicles.service';
 
@@ -26,7 +28,11 @@ describe('VehiclesService maintenance defaults', () => {
       upsert: jest.fn(),
     },
   };
-  const service = new VehiclesService(prisma as unknown as PrismaService);
+  const service = new VehiclesService(
+    prisma as unknown as PrismaService,
+    {} as BmsAvailabilityService,
+    {} as BmsFleetChangesService,
+  );
 
   beforeEach(() => {
     jest.clearAllMocks();

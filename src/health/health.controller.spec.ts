@@ -19,10 +19,10 @@ describe('HealthController', () => {
     const controller = controllerWith(() =>
       Promise.reject(new Error('connection refused')),
     );
-    const error = await controller
-      .health()
-      .catch((value: unknown) => value as HttpException);
+    const error = await controller.health().catch((value: unknown) => value);
     expect(error).toBeInstanceOf(HttpException);
+    if (!(error instanceof HttpException))
+      throw new Error('Expected an HTTP exception.');
     expect(error.getStatus()).toBe(503);
     expect(error.getResponse()).toMatchObject({
       code: 'HEALTH_CHECK_FAILED',

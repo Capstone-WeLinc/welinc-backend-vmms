@@ -142,6 +142,8 @@ describe('Admin-approved schedule cancellation requests', () => {
   it('rejects request creation from non-Operations roles', async () => {
     const mechanic = {
       sub: 'mechanic',
+      name: 'Test Mechanic',
+      email: 'mechanic@example.invalid',
       roles: [{ system: 'VMMS', role: 'MECHANIC' }],
     };
     await expect(

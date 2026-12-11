@@ -3,11 +3,15 @@ import { MaintenanceSchedulesService } from './maintenance-schedules.service';
 
 const operations = {
   sub: 'ops-1',
+  name: 'Test Operations',
+  email: 'ops@example.invalid',
   system: 'VMMS',
   roles: [{ system: 'VMMS', role: 'OPERATIONS' }],
 };
 const admin = {
   sub: 'admin-1',
+  name: 'Test Admin',
+  email: 'admin@example.invalid',
   system: 'VMMS',
   roles: [{ system: 'VMMS', role: 'ADMIN' }],
 };

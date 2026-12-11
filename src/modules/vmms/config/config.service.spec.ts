@@ -11,15 +11,15 @@ describe('VmmsConfigService outsourced providers', () => {
   };
   const prisma = {
     outsourcedProvider: {
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
-      create: jest.fn(),
-      update: jest.fn(),
+      findMany: jest.fn<(...args: any[]) => Promise<any>>(),
+      findUnique: jest.fn<(...args: any[]) => Promise<any>>(),
+      findFirst: jest.fn<(...args: any[]) => Promise<any>>(),
+      create: jest.fn<(...args: any[]) => Promise<any>>(),
+      update: jest.fn<(...args: any[]) => Promise<any>>(),
     },
     maintenanceSchedule: {
-      groupBy: jest.fn(),
-      count: jest.fn(),
+      groupBy: jest.fn<(...args: any[]) => Promise<any>>(),
+      count: jest.fn<(...args: any[]) => Promise<any>>(),
     },
   };
   const service = new VmmsConfigService(prisma as unknown as PrismaService);

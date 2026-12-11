@@ -115,18 +115,12 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       'Environment check failed:\n  SMTP_USER and SMTP_KEY (or legacy SMTP_PASS) must be configured together',
     );
   }
-  if (
-    (parsed.data.SMTP_USER || smtpCredential) &&
-    !parsed.data.SMTP_HOST
-  ) {
+  if ((parsed.data.SMTP_USER || smtpCredential) && !parsed.data.SMTP_HOST) {
     throw new Error(
       'Environment check failed:\n  SMTP_HOST is required when SMTP credentials are configured',
     );
   }
-  if (
-    parsed.data.SMTP_HOST &&
-    (!parsed.data.SMTP_USER || !smtpCredential)
-  ) {
+  if (parsed.data.SMTP_HOST && (!parsed.data.SMTP_USER || !smtpCredential)) {
     throw new Error(
       'Environment check failed:\n  SMTP_USER and SMTP_KEY (or legacy SMTP_PASS) are required when SMTP_HOST is set',
     );

@@ -144,6 +144,8 @@ describe('Admin maintenance-log cancellation', () => {
   it('rejects Operations and does not write', async () => {
     const operations = {
       sub: 'ops-1',
+      name: 'Test Operations',
+      email: 'ops@example.invalid',
       roles: [{ system: 'VMMS', role: 'OPERATIONS' }],
     };
     await expect(

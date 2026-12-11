@@ -28,7 +28,7 @@ describe('VRMS repair referral retry authorization', () => {
     }),
   };
 
-  const asRole = (role: UserRole, system = SystemType.VMMS) => {
+  const asRole = (role: UserRole, system: SystemType = SystemType.VMMS) => {
     actor.roles = [{ role, system }];
     actor.system = system;
   };

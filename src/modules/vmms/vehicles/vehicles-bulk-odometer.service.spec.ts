@@ -1,4 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
+import { BmsAvailabilityService } from '../integrations/bms/bms-availability.service';
+import { BmsFleetChangesService } from '../integrations/bms/bms-fleet-changes.service';
 import { VehiclesService } from './vehicles.service';
 
 describe('VehiclesService.bulkUpdateOdometer', () => {
@@ -9,7 +11,11 @@ describe('VehiclesService.bulkUpdateOdometer', () => {
     },
   } as any;
 
-  const service = new VehiclesService(prisma);
+  const service = new VehiclesService(
+    prisma,
+    {} as BmsAvailabilityService,
+    {} as BmsFleetChangesService,
+  );
   const actor = { sub: 'ops-1', system: 'VMMS' } as any;
 
   beforeEach(() => {

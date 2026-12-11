@@ -232,6 +232,8 @@ describe('maintenance vehicle status synchronization', () => {
       },
       {
         sub: 'chief-1',
+        name: 'Test Chief',
+        email: 'chief@example.invalid',
         system: 'VMMS',
         roles: [{ role: 'CHIEF_MECHANIC', system: 'VMMS' }],
       },
@@ -272,6 +274,8 @@ describe('maintenance vehicle status synchronization', () => {
         { action: 'START' },
         {
           sub: 'mechanic-1',
+          name: 'Test Mechanic',
+          email: 'mechanic@example.invalid',
           system: 'VMMS',
           roles: [{ role: 'MECHANIC', system: 'VMMS' }],
         },
@@ -314,6 +318,8 @@ describe('maintenance vehicle status synchronization', () => {
         { action: 'START' },
         {
           sub: 'mechanic-1',
+          name: 'Test Mechanic',
+          email: 'mechanic@example.invalid',
           system: 'VMMS',
           roles: [{ role: 'MECHANIC', system: 'VMMS' }],
         },

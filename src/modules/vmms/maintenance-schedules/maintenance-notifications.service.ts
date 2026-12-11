@@ -66,8 +66,7 @@ export class MaintenanceNotificationsService {
             select: { authUserId: true, temporaryRoles: true },
           });
           const chief = chiefs.find(
-            (recipient) =>
-              !recipient.temporaryRoles.includes('CHIEF_MECHANIC'),
+            (recipient) => !recipient.temporaryRoles.includes('CHIEF_MECHANIC'),
           );
           if (chief) recipientIds.add(chief.authUserId);
         }
@@ -173,12 +172,13 @@ export class MaintenanceNotificationsService {
             const legacyChiefLabel = schedule.chiefMechanic
               .trim()
               .toLowerCase();
-            const legacyChiefMatches = people.filter((person) =>
-              person.roles.includes('CHIEF_MECHANIC') &&
-              !person.temporaryRoles.includes('CHIEF_MECHANIC') &&
-              [person.name, person.email].some(
-                (value) => value?.trim().toLowerCase() === legacyChiefLabel,
-              ),
+            const legacyChiefMatches = people.filter(
+              (person) =>
+                person.roles.includes('CHIEF_MECHANIC') &&
+                !person.temporaryRoles.includes('CHIEF_MECHANIC') &&
+                [person.name, person.email].some(
+                  (value) => value?.trim().toLowerCase() === legacyChiefLabel,
+                ),
             );
             if (legacyChiefMatches.length === 1) {
               recipientIds.add(legacyChiefMatches[0].authUserId);

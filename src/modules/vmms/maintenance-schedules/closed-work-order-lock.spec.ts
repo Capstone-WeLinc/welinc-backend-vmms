@@ -4,6 +4,8 @@ import { MaintenanceSchedulesService } from './maintenance-schedules.service';
 describe('Completed and Cancelled maintenance-log locks', () => {
   const mechanic = {
     sub: 'mechanic-1',
+    name: 'Test Mechanic',
+    email: 'mechanic@example.invalid',
     system: 'VMMS',
     roles: [{ system: 'VMMS', role: 'MECHANIC' }],
   };

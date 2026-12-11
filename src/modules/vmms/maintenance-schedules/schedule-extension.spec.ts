@@ -150,11 +150,7 @@ describe('Maintenance schedule extensions', () => {
     tx.maintenanceScheduleExtension.count.mockResolvedValue(2);
 
     await expect(
-      service.requestExtension(
-        scheduleId,
-        { reason: 'Part delay' },
-        mechanic,
-      ),
+      service.requestExtension(scheduleId, { reason: 'Part delay' }, mechanic),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(tx.maintenanceScheduleExtension.create).not.toHaveBeenCalled();
   });
@@ -170,11 +166,7 @@ describe('Maintenance schedule extensions', () => {
     });
 
     await expect(
-      service.requestExtension(
-        scheduleId,
-        { reason: 'Part delay' },
-        mechanic,
-      ),
+      service.requestExtension(scheduleId, { reason: 'Part delay' }, mechanic),
     ).rejects.toThrow('Only the assigned mechanic');
     expect(tx.maintenanceScheduleExtension.create).not.toHaveBeenCalled();
   });
@@ -192,11 +184,7 @@ describe('Maintenance schedule extensions', () => {
     });
 
     await expect(
-      service.requestExtension(
-        scheduleId,
-        { reason: 'Part delay' },
-        mechanic,
-      ),
+      service.requestExtension(scheduleId, { reason: 'Part delay' }, mechanic),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(tx.maintenanceScheduleExtension.create).not.toHaveBeenCalled();
   });

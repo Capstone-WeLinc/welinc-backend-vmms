@@ -3,7 +3,9 @@ import { MaintenancePriority, MaintenanceStatus } from '@prisma/client';
 import { MaintenanceSchedulesService } from './maintenance-schedules.service';
 
 describe('maintenance work-order priority', () => {
-  const makeService = (status = MaintenanceStatus.UPCOMING) => {
+  const makeService = (
+    status: MaintenanceStatus = MaintenanceStatus.UPCOMING,
+  ) => {
     const prisma = {
       maintenanceSchedule: {
         findUnique: jest.fn().mockResolvedValue({ id: 'schedule-1', status }),
@@ -18,7 +20,12 @@ describe('maintenance work-order priority', () => {
 
   it.each(['ADMIN', 'OPERATIONS'])('%s can change priority', async (role) => {
     const { service, prisma } = makeService();
-    const actor = { sub: 'user-1', roles: [{ system: 'VMMS', role }] };
+    const actor = {
+      sub: 'user-1',
+      name: 'Test User',
+      email: 'user@example.invalid',
+      roles: [{ system: 'VMMS', role }],
+    };
 
     await expect(
       service.updatePriority('schedule-1', MaintenancePriority.HIGH, actor),
@@ -38,7 +45,12 @@ describe('maintenance work-order priority', () => {
     '%s cannot change priority',
     async (role) => {
       const { service, prisma } = makeService();
-      const actor = { sub: 'user-1', roles: [{ system: 'VMMS', role }] };
+      const actor = {
+        sub: 'user-1',
+        name: 'Test User',
+        email: 'user@example.invalid',
+        roles: [{ system: 'VMMS', role }],
+      };
 
       await expect(
         service.updatePriority('schedule-1', MaintenancePriority.LOW, actor),
@@ -56,6 +68,8 @@ describe('maintenance work-order priority', () => {
       await expect(
         service.updatePriority('schedule-1', MaintenancePriority.MEDIUM, {
           sub: 'user-1',
+          name: 'Test User',
+          email: 'user@example.invalid',
           roles: [{ system: 'VMMS', role: 'OPERATIONS' }],
         }),
       ).rejects.toBeInstanceOf(ForbiddenException);

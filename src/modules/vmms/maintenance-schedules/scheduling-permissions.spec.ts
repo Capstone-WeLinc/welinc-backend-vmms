@@ -5,6 +5,7 @@ import { SystemType, UserRole } from '@prisma/client';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { UnauthorizedException } from '@nestjs/common';
+import { PrismaService } from '../../../shared/prisma.service';
 import { MaintenanceSchedulesController } from './maintenance-schedules.controller';
 import { MaintenanceSchedulesService } from './maintenance-schedules.service';
 import { VrmsRepairReadsService } from '../integrations/vrms/vrms-repair-reads.service';
@@ -311,6 +312,8 @@ describe('scheduling HTTP permissions', () => {
 describe('assignments cannot be changed through work-order progress', () => {
   const actor = {
     sub: 'mechanic-1',
+    name: 'Test Mechanic',
+    email: 'mechanic@example.invalid',
     system: 'VMMS',
     roles: [{ role: 'MECHANIC', system: 'VMMS' }],
   };

@@ -95,9 +95,11 @@ export class MailService implements OnModuleInit {
     try {
       await this.transporter?.verify();
       this.logger.log('SMTP transport verified and ready.');
-    } catch (error) {
+    } catch (error: unknown) {
       const code =
-        error && typeof error === 'object' && 'code' in error &&
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
         typeof error.code === 'string'
           ? error.code
           : error instanceof Error

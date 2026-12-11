@@ -5,6 +5,8 @@ import { PrismaService } from '../../../shared/prisma.service';
 
 const actor = (role = 'MECHANIC', system = 'VMMS'): ScheduleActor => ({
   sub: 'mechanic-a',
+  name: 'Test Mechanic',
+  email: 'mechanic@example.invalid',
   system,
   roles: [{ role, system }],
 });
@@ -32,15 +34,13 @@ describe('work order ownership', () => {
       prisma as unknown as PrismaService,
     );
     await expect(service.findAll(actor())).rejects.toThrow('missing column');
-    expect(prisma.maintenanceSchedule.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          deletedAt: null,
-          assignedMechanicId: 'mechanic-a',
-          status: { not: 'CANCELLED' },
-        },
-      }),
-    );
+    const [query] = prisma.maintenanceSchedule.findMany.mock
+      .calls[0] as unknown as [{ where: Record<string, unknown> }];
+    expect(query.where).toEqual({
+      deletedAt: null,
+      assignedMechanicId: 'mechanic-a',
+      status: { not: 'CANCELLED' },
+    });
     expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
   });
   it('rejects progress writes to another mechanic order', async () => {

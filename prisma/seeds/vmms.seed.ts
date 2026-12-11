@@ -1653,7 +1653,12 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalType: fixture.intervalType,
       startReferenceDate: startReferenceDate ?? undefined,
       startDate: createdAt,
-      targetDueDate: isCompleted ? createdAt : undefined,
+      targetDueDate:
+        fixture.triggerType === MaintenanceTriggerType.ODOMETER
+          ? null
+          : isCompleted
+            ? createdAt
+            : undefined,
       expectedReturnDate: null,
       startedAt,
       chiefMechanicId: chiefMechanic.userId,
@@ -1855,14 +1860,16 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const nextScheduleData = {
       vehicleId: completedSchedule.vehicleId,
       startDate: referenceDate,
-      targetDueDate: sampleTargetDueDate({
-        ...completedSchedule,
-        startReferenceDate: referenceDate,
-        startDate: referenceDate,
-        createdAt: referenceDate,
-        timeIntervalValue: isTimeRecurring ? timeInterval.value : null,
-        timeIntervalUnit: isTimeRecurring ? timeInterval.unit : null,
-      }),
+      targetDueDate: isOdometerRecurring
+        ? null
+        : sampleTargetDueDate({
+            ...completedSchedule,
+            startReferenceDate: referenceDate,
+            startDate: referenceDate,
+            createdAt: referenceDate,
+            timeIntervalValue: isTimeRecurring ? timeInterval.value : null,
+            timeIntervalUnit: isTimeRecurring ? timeInterval.unit : null,
+          }),
       title: completedSchedule.title,
       status: MaintenanceStatus.UPCOMING,
       approvalStatus: MaintenanceApprovalStatus.UNVERIFIED,
@@ -1948,7 +1955,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     delete scheduleData.maintenanceClass;
     delete scheduleData.seedIdentity;
     scheduleData.targetDueDate =
-      scheduleData.targetDueDate ?? sampleTargetDueDate(scheduleData);
+      schedule.triggerType === MaintenanceTriggerType.ODOMETER
+        ? null
+        : (scheduleData.targetDueDate ?? sampleTargetDueDate(scheduleData));
     const existingSchedule = await prisma.maintenanceSchedule.findUnique({
       where: { id: scheduleId },
       select: { logNumber: true, workOrderNumber: true },
