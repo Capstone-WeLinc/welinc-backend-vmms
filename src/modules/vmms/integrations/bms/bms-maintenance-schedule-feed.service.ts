@@ -5,7 +5,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../../shared/prisma.service';
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const dateOnly = (value: Date | null) =>
   value ? value.toISOString().slice(0, 10) : null;
@@ -16,7 +17,9 @@ export class BmsMaintenanceScheduleFeedService {
 
   async list(cursor?: string, limitText?: string) {
     if (cursor && !UUID_PATTERN.test(cursor)) {
-      throw new BadRequestException('cursor must be a maintenance schedule UUID.');
+      throw new BadRequestException(
+        'cursor must be a maintenance schedule UUID.',
+      );
     }
     const limit = limitText === undefined ? 100 : Number(limitText);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -47,7 +50,10 @@ export class BmsMaintenanceScheduleFeedService {
       ? await this.prisma.vehicle.findMany({
           where: {
             OR: plates.map((plateNumber) => ({
-              plateNumber: { equals: plateNumber, mode: 'insensitive' as const },
+              plateNumber: {
+                equals: plateNumber,
+                mode: 'insensitive' as const,
+              },
             })),
           },
           select: { id: true, plateNumber: true },
@@ -63,7 +69,8 @@ export class BmsMaintenanceScheduleFeedService {
 
     const terminalStatuses = new Set(['CANCELLED', 'COMPLETED']);
     const unresolvedSchedules = page.filter((schedule) => {
-      if (schedule.deletedAt || terminalStatuses.has(schedule.status)) return false;
+      if (schedule.deletedAt || terminalStatuses.has(schedule.status))
+        return false;
       return (
         vehiclesByPlate.get(schedule.vehicleId.trim().toUpperCase())?.length !==
         1
@@ -102,7 +109,7 @@ export class BmsMaintenanceScheduleFeedService {
           updatedAt: schedule.updatedAt.toISOString(),
         };
       }),
-      nextCursor: hasMore ? page.at(-1)?.id ?? null : null,
+      nextCursor: hasMore ? (page.at(-1)?.id ?? null) : null,
     };
   }
 }

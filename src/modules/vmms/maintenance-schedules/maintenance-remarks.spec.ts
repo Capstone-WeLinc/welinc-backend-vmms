@@ -4,10 +4,14 @@ import { stateForStorage } from './work-order-state';
 describe('Maintenance remarks lifecycle', () => {
   const mechanic = {
     sub: 'mechanic',
+    name: 'Test Mechanic',
+    email: 'mechanic@example.invalid',
     roles: [{ system: 'VMMS', role: 'MECHANIC' }],
   };
   const chief = {
     sub: 'chief',
+    name: 'Test Chief',
+    email: 'chief@example.invalid',
     roles: [{ system: 'VMMS', role: 'CHIEF_MECHANIC' }],
   };
   const initial = () =>

@@ -216,10 +216,7 @@ export class MaintenanceSchedulesService {
   ) {
     const recipients = [
       ...new Set(
-        [
-          userId,
-          ...(includeChiefMechanic ? [chiefMechanicId] : []),
-        ].filter(
+        [userId, ...(includeChiefMechanic ? [chiefMechanicId] : [])].filter(
           (id): id is string => Boolean(id) && id !== actorUserId,
         ),
       ),
@@ -289,10 +286,12 @@ export class MaintenanceSchedulesService {
       ),
     );
     const recipientIds = [
-      ...new Set([
-        ...recipients.map((person) => person.authUserId),
-        ...(chiefMechanicId ? [chiefMechanicId] : []),
-      ].filter((recipientId) => recipientId !== actorUserId)),
+      ...new Set(
+        [
+          ...recipients.map((person) => person.authUserId),
+          ...(chiefMechanicId ? [chiefMechanicId] : []),
+        ].filter((recipientId) => recipientId !== actorUserId),
+      ),
     ];
     if (!recipientIds.length) return;
     await tx.notification.createMany({
@@ -898,10 +897,11 @@ export class MaintenanceSchedulesService {
       .filter((role) => role.system === 'VMMS')
       .map((role) => role.role);
     const hideCancelledFromFieldViews =
-      Boolean(actorRoles?.some((role) =>
-        ['MECHANIC', 'CHIEF_MECHANIC'].includes(role),
-      )) &&
-      !actorRoles?.some((role) => ['ADMIN', 'OPERATIONS'].includes(role));
+      Boolean(
+        actorRoles?.some((role) =>
+          ['MECHANIC', 'CHIEF_MECHANIC'].includes(role),
+        ),
+      ) && !actorRoles?.some((role) => ['ADMIN', 'OPERATIONS'].includes(role));
     const includeCosts = this.canViewMaintenanceCosts(actor);
     try {
       const schedules = await this.prisma.maintenanceSchedule.findMany({
@@ -947,6 +947,10 @@ export class MaintenanceSchedulesService {
               actorName: true,
               reason: true,
               reviewStatus: true,
+              reviewedById: true,
+              reviewedByName: true,
+              reviewReason: true,
+              createdAt: true,
               reviewedAt: true,
               activatedAt: true,
               consumedAt: true,
@@ -1759,12 +1763,19 @@ export class MaintenanceSchedulesService {
             recordedAt: request.createdAt,
           },
         });
-        await this.notifyScheduleRoles(tx, ['OPERATIONS'], schedule.id, {
-          title: 'Schedule extension requested',
-          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name.trim()} requested more time. Operations will set a new due date if approved. Reason: ${reason}`,
-          type: 'info',
-          dedupeKeyPrefix: `maintenance-extension:${request.id}:requested`,
-        }, schedule.chiefMechanicId, actor.sub);
+        await this.notifyScheduleRoles(
+          tx,
+          ['OPERATIONS'],
+          schedule.id,
+          {
+            title: 'Schedule extension requested',
+            message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name.trim()} requested more time. Operations will set a new due date if approved. Reason: ${reason}`,
+            type: 'info',
+            dedupeKeyPrefix: `maintenance-extension:${request.id}:requested`,
+          },
+          schedule.chiefMechanicId,
+          actor.sub,
+        );
 
         return {
           id: request.id,
@@ -2096,8 +2107,7 @@ export class MaintenanceSchedulesService {
 
         const resumeWork =
           schedule.status === MaintenanceStatus.OVERDUE &&
-          this.formatDateOnly(targetDueDate)! >=
-            this.manilaTodayDate(now);
+          this.formatDateOnly(targetDueDate)! >= this.manilaTodayDate(now);
         nextStatus = resumeWork
           ? MaintenanceStatus.IN_PROGRESS
           : schedule.status;
@@ -2194,9 +2204,7 @@ export class MaintenanceSchedulesService {
           requestedDueDate: this.formatDateOnly(request.requestedDueDate),
           approvedDueDate: this.formatDateOnly(targetDueDate),
           targetDueDate: this.formatDateOnly(
-            decision === 'APPROVE'
-              ? targetDueDate
-              : schedule.targetDueDate,
+            decision === 'APPROVE' ? targetDueDate : schedule.targetDueDate,
           ),
           status: nextStatus,
           reviewedByName: actor.name.trim(),
@@ -2214,7 +2222,8 @@ export class MaintenanceSchedulesService {
             decision === 'APPROVE'
               ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): Operations approved your extension and set the new due date to ${this.formatDateOnly(targetDueDate)}.`
               : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule extension was rejected. Reason: ${reason}`,
-          type: decision === 'APPROVE' ? 'info' as const : 'warning' as const,
+          type:
+            decision === 'APPROVE' ? ('info' as const) : ('warning' as const),
           dedupeKeyPrefix: `maintenance-extension:${request.id}:${decision.toLowerCase()}`,
         },
       };
@@ -2325,12 +2334,19 @@ export class MaintenanceSchedulesService {
             reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
           },
         });
-        await this.notifyScheduleRoles(tx, ['ADMIN'], id, {
-          title: 'Schedule cancellation requested',
-          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested cancellation. Reason: ${reason.trim()}`,
-          type: 'warning',
-          dedupeKeyPrefix: `maintenance-cancellation:${request.id}:requested`,
-        }, schedule.chiefMechanicId, actor.sub);
+        await this.notifyScheduleRoles(
+          tx,
+          ['ADMIN'],
+          id,
+          {
+            title: 'Schedule cancellation requested',
+            message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested cancellation. Reason: ${reason.trim()}`,
+            type: 'warning',
+            dedupeKeyPrefix: `maintenance-cancellation:${request.id}:requested`,
+          },
+          schedule.chiefMechanicId,
+          actor.sub,
+        );
         return {
           id,
           status: schedule.status,
@@ -2492,20 +2508,23 @@ export class MaintenanceSchedulesService {
             message: isMaintenanceLogVoid
               ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your maintenance-log void request was ${decision.toLowerCase()}${decision === 'REJECT' ? `. Reason: ${(reason as string).trim()}` : '.'}`
               : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule cancellation request was ${decision.toLowerCase()}${decision === 'REJECT' ? `. Reason: ${(reason as string).trim()}` : '.'}`,
-            type: decision === 'APPROVE' ? 'info' as const : 'warning' as const,
+            type:
+              decision === 'APPROVE' ? ('info' as const) : ('warning' as const),
             dedupeKeyPrefix: `maintenance-cancellation:${request.id}:${decision.toLowerCase()}`,
             includeChiefMechanic: true,
           },
           ...(!isMaintenanceLogVoid && decision === 'APPROVE'
-            ? [{
-                userId: schedule.assignedMechanicId,
-                chiefMechanicId: schedule.chiefMechanicId,
-                title: 'Assigned work order cancelled',
-                message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your assigned work order was cancelled after Operations' request was approved.`,
-                type: 'warning' as const,
-                dedupeKeyPrefix: `maintenance-cancellation:${request.id}:mechanic-cancelled`,
-                includeChiefMechanic: false,
-              }]
+            ? [
+                {
+                  userId: schedule.assignedMechanicId,
+                  chiefMechanicId: schedule.chiefMechanicId,
+                  title: 'Assigned work order cancelled',
+                  message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your assigned work order was cancelled after Operations' request was approved.`,
+                  type: 'warning' as const,
+                  dedupeKeyPrefix: `maintenance-cancellation:${request.id}:mechanic-cancelled`,
+                  includeChiefMechanic: false,
+                },
+              ]
             : []),
         ],
         id,
@@ -2538,9 +2557,11 @@ export class MaintenanceSchedulesService {
         result.vehicleId,
         MaintenanceStatus.CANCELLED,
       );
-    const { vehicleId, notifications: _notifications, ...response } = result;
-    void vehicleId;
-    return response;
+    return {
+      id: result.id,
+      status: result.status,
+      cancellations: result.cancellations,
+    };
   }
 
   async cancelMaintenanceLog(
@@ -2666,7 +2687,7 @@ export class MaintenanceSchedulesService {
             { reviewStatus: MaintenanceCancellationReviewStatus.PENDING },
             {
               reviewStatus: MaintenanceCancellationReviewStatus.APPROVED,
-              activatedAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
+              activatedAt: { gt: new Date(Date.now() - 15 * 60 * 1000) },
             },
           ],
         },
@@ -2685,12 +2706,19 @@ export class MaintenanceSchedulesService {
           reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
         },
       });
-      await this.notifyScheduleRoles(tx, ['ADMIN'], id, {
-        title: 'Maintenance log unlock requested',
-        message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested permission to edit the closed log. Reason: ${reason.trim()}`,
-        type: 'warning',
-        dedupeKeyPrefix: `maintenance-log-unlock:${unlock.id}:requested`,
-      }, schedule.chiefMechanicId, actor.sub);
+      await this.notifyScheduleRoles(
+        tx,
+        ['ADMIN'],
+        id,
+        {
+          title: 'Maintenance log unlock requested',
+          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested permission to edit the closed log. Reason: ${reason.trim()}`,
+          type: 'warning',
+          dedupeKeyPrefix: `maintenance-log-unlock:${unlock.id}:requested`,
+        },
+        schedule.chiefMechanicId,
+        actor.sub,
+      );
       return {
         id: unlock.id,
         scheduleId: unlock.scheduleId,
@@ -2780,15 +2808,22 @@ export class MaintenanceSchedulesService {
         throw new ConflictException(
           'This unlock request has already been reviewed.',
         );
-      await this.notifyScheduleUser(tx, pending.actorId, id, {
-        title: `Maintenance log unlock ${decision === 'APPROVE' ? 'approved' : 'rejected'}`,
-        message:
-          decision === 'APPROVE'
-            ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your log-edit request was approved. The unlock is available for 15 minutes.`
-            : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your log-edit request was rejected. Reason: ${(reason as string).trim()}`,
-        type: decision === 'APPROVE' ? 'info' : 'warning',
-        dedupeKeyPrefix: `maintenance-log-unlock:${pending.id}:${decision.toLowerCase()}`,
-      }, schedule.chiefMechanicId, actor.sub);
+      await this.notifyScheduleUser(
+        tx,
+        pending.actorId,
+        id,
+        {
+          title: `Maintenance log unlock ${decision === 'APPROVE' ? 'approved' : 'rejected'}`,
+          message:
+            decision === 'APPROVE'
+              ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your log-edit request was approved. The unlock is available for 15 minutes.`
+              : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your log-edit request was rejected. Reason: ${(reason as string).trim()}`,
+          type: decision === 'APPROVE' ? 'info' : 'warning',
+          dedupeKeyPrefix: `maintenance-log-unlock:${pending.id}:${decision.toLowerCase()}`,
+        },
+        schedule.chiefMechanicId,
+        actor.sub,
+      );
       return {
         id: requestId,
         scheduleId: id,
@@ -2796,6 +2831,11 @@ export class MaintenanceSchedulesService {
           decision === 'APPROVE'
             ? MaintenanceCancellationReviewStatus.APPROVED
             : MaintenanceCancellationReviewStatus.REJECTED,
+        reviewedById: actor.sub,
+        reviewedByName: actor.name,
+        reviewReason:
+          decision === 'REJECT' ? (reason as string).trim() : null,
+        reviewedAt,
         activatedAt: decision === 'APPROVE' ? reviewedAt : null,
       };
     });
@@ -2835,7 +2875,7 @@ export class MaintenanceSchedulesService {
           scheduleId: id,
           consumedAt: null,
           reviewStatus: MaintenanceCancellationReviewStatus.APPROVED,
-          activatedAt: { gte: new Date(now.getTime() - 15 * 60 * 1000) },
+          activatedAt: { gt: new Date(now.getTime() - 15 * 60 * 1000) },
         },
         orderBy: { activatedAt: 'desc' },
       });
@@ -2943,8 +2983,9 @@ export class MaintenanceSchedulesService {
       const consumed = await tx.maintenanceLogEditUnlock.updateMany({
         where: {
           id: unlock.id,
+          reviewStatus: MaintenanceCancellationReviewStatus.APPROVED,
           consumedAt: null,
-          createdAt: { gte: new Date(now.getTime() - 15 * 60 * 1000) },
+          activatedAt: { gt: new Date(now.getTime() - 15 * 60 * 1000) },
         },
         data: { consumedAt: now },
       });
@@ -3295,10 +3336,9 @@ export class MaintenanceSchedulesService {
             : Number(partsCost.toFixed(2))
           : this.normalizeCostValue(accessible.partsCost),
       laborCost,
-      totalCost:
-        hasIncompleteParts
-          ? null
-          : laborCost == null
+      totalCost: hasIncompleteParts
+        ? null
+        : laborCost == null
           ? this.normalizeCostValue(accessible.totalCost)
           : Number((partsCost + laborCost).toFixed(2)),
     };
@@ -3717,12 +3757,19 @@ export class MaintenanceSchedulesService {
             reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
           },
         });
-        await this.notifyScheduleRoles(tx, ['ADMIN'], id, {
-          title: 'Maintenance log void requested',
-          message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested to void the completed log. Reason: ${reason.trim()}`,
-          type: 'warning',
-          dedupeKeyPrefix: `maintenance-cancellation:${request.id}:requested`,
-        }, schedule.chiefMechanicId, actor.sub);
+        await this.notifyScheduleRoles(
+          tx,
+          ['ADMIN'],
+          id,
+          {
+            title: 'Maintenance log void requested',
+            message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested to void the completed log. Reason: ${reason.trim()}`,
+            type: 'warning',
+            dedupeKeyPrefix: `maintenance-cancellation:${request.id}:requested`,
+          },
+          schedule.chiefMechanicId,
+          actor.sub,
+        );
         return {
           id,
           status: schedule.status,

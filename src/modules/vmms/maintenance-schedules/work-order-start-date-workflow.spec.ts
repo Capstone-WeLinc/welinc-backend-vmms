@@ -4,6 +4,8 @@ import { applyWorkOrderWorkflow } from './work-order-workflow';
 
 const mechanic = {
   sub: 'mechanic-1',
+  name: 'Test Mechanic',
+  email: 'mechanic@example.invalid',
   system: 'VMMS',
   roles: [{ role: 'MECHANIC', system: 'VMMS' }],
 };

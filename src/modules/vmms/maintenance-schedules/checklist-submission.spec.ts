@@ -11,6 +11,8 @@ import { applyWorkOrderWorkflow } from './work-order-workflow';
 
 const actor = {
   sub: 'mechanic-1',
+  name: 'Test Mechanic',
+  email: 'mechanic@example.invalid',
   system: 'VMMS',
   roles: [{ role: 'MECHANIC', system: 'VMMS' }],
 };
@@ -184,6 +186,8 @@ describe('checklist completion requirement', () => {
 describe('inspection return workflow', () => {
   const chief = {
     sub: 'chief-1',
+    name: 'Test Chief',
+    email: 'chief@example.invalid',
     system: 'VMMS',
     roles: [{ role: 'CHIEF_MECHANIC', system: 'VMMS' }],
   };
@@ -428,6 +432,8 @@ describe('submission through MaintenanceSchedulesService', () => {
       { action: 'REPAIR', inspectorRemarks: 'Brake issue found.' },
       {
         sub: 'chief-1',
+        name: 'Test Chief',
+        email: 'chief@example.invalid',
         system: 'VMMS',
         roles: [{ role: 'CHIEF_MECHANIC', system: 'VMMS' }],
       },
@@ -614,6 +620,8 @@ describe('submission through MaintenanceSchedulesService', () => {
       },
       {
         sub: 'chief-1',
+        name: 'Test Chief',
+        email: 'chief@example.invalid',
         system: 'VMMS',
         roles: [{ role: 'CHIEF_MECHANIC', system: 'VMMS' }],
       },

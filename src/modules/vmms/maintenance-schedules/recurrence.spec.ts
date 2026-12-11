@@ -204,6 +204,8 @@ describe('Next maintenance cycle after approval', () => {
   });
   const chief = {
     sub: 'chief',
+    name: 'Test Chief',
+    email: 'chief@example.invalid',
     roles: [{ role: 'CHIEF_MECHANIC', system: 'VMMS' }],
   };
   const inspectionItems = [{ id: 'item', status: 'pass' }];

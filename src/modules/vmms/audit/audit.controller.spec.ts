@@ -9,7 +9,12 @@ import { AuditController } from './audit.controller';
 
 describe('Business audit API authorization', () => {
   let app: INestApplication;
-  const actor = {
+  const actor: {
+    sub: string;
+    email: string;
+    roles: { role: UserRole; system: SystemType }[];
+    system: SystemType;
+  } = {
     sub: 'admin-user',
     email: 'admin@example.test',
     roles: [{ role: UserRole.ADMIN, system: SystemType.VMMS }],

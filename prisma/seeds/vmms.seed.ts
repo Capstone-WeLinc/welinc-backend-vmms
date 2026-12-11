@@ -1416,6 +1416,13 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
 
     const createdAt = fixtureDate(-fixture.createdDaysAgo);
     const isCompleted = fixture.status === MaintenanceStatus.COMPLETED;
+    const hasStarted =
+      fixture.status === MaintenanceStatus.IN_PROGRESS ||
+      fixture.status === MaintenanceStatus.DONE ||
+      isCompleted ||
+      (fixture.status === MaintenanceStatus.OVERDUE &&
+        fixture.overdueFromStatus === MaintenanceStatus.IN_PROGRESS);
+    const startedAt = hasStarted ? createdAt : null;
     const truck = demoFleet.find(
       (entry) => entry.plateNumber === fixture.vehiclePlate,
     )!;
@@ -1646,7 +1653,14 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       intervalType: fixture.intervalType,
       startReferenceDate: startReferenceDate ?? undefined,
       startDate: createdAt,
-      targetDueDate: isCompleted ? createdAt : undefined,
+      targetDueDate:
+        fixture.triggerType === MaintenanceTriggerType.ODOMETER
+          ? null
+          : isCompleted
+            ? createdAt
+            : undefined,
+      expectedReturnDate: null,
+      startedAt,
       chiefMechanicId: chiefMechanic.userId,
       chiefMechanic: chiefMechanic.name,
       assignedMechanicId,
@@ -1846,14 +1860,16 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const nextScheduleData = {
       vehicleId: completedSchedule.vehicleId,
       startDate: referenceDate,
-      targetDueDate: sampleTargetDueDate({
-        ...completedSchedule,
-        startReferenceDate: referenceDate,
-        startDate: referenceDate,
-        createdAt: referenceDate,
-        timeIntervalValue: isTimeRecurring ? timeInterval.value : null,
-        timeIntervalUnit: isTimeRecurring ? timeInterval.unit : null,
-      }),
+      targetDueDate: isOdometerRecurring
+        ? null
+        : sampleTargetDueDate({
+            ...completedSchedule,
+            startReferenceDate: referenceDate,
+            startDate: referenceDate,
+            createdAt: referenceDate,
+            timeIntervalValue: isTimeRecurring ? timeInterval.value : null,
+            timeIntervalUnit: isTimeRecurring ? timeInterval.unit : null,
+          }),
       title: completedSchedule.title,
       status: MaintenanceStatus.UPCOMING,
       approvalStatus: MaintenanceApprovalStatus.UNVERIFIED,
@@ -1879,6 +1895,8 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       startReferenceDate: isTimeRecurring ? referenceDate : null,
       previousScheduleId: completedSchedule.id,
       workOrderProgress: Prisma.DbNull,
+      expectedReturnDate: null,
+      startedAt: null,
       partsCost: null,
       laborCost: null,
       totalCost: null,
@@ -1937,7 +1955,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     delete scheduleData.maintenanceClass;
     delete scheduleData.seedIdentity;
     scheduleData.targetDueDate =
-      scheduleData.targetDueDate ?? sampleTargetDueDate(scheduleData);
+      schedule.triggerType === MaintenanceTriggerType.ODOMETER
+        ? null
+        : (scheduleData.targetDueDate ?? sampleTargetDueDate(scheduleData));
     const existingSchedule = await prisma.maintenanceSchedule.findUnique({
       where: { id: scheduleId },
       select: { logNumber: true, workOrderNumber: true },

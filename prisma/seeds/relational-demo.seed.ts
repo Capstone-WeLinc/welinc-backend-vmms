@@ -419,6 +419,7 @@ export async function seedRelationalDemoData(
         reviewedById: admin.authUserId,
         reviewedByName: admin.name,
         reviewedByEmail: admin.email.toLowerCase(),
+        approvedDueDate: null,
         reviewReason:
           'This legacy demo request used Operations as the requester. The corrected fixture is submitted by the assigned Mechanic.',
         reviewedAt: now,
@@ -437,6 +438,7 @@ export async function seedRelationalDemoData(
             actorEmail: admin.email.toLowerCase(),
             previousDueDate: legacySchedule?.targetDueDate ?? null,
             requestedDueDate: legacyExtension.requestedDueDate,
+            approvedDueDate: null,
             reason:
               'This legacy demo request used Operations as the requester. The corrected fixture is submitted by the assigned Mechanic.',
             recordedAt: now,
@@ -472,6 +474,7 @@ export async function seedRelationalDemoData(
     actorName: extensionMechanic.name,
     actorEmail: extensionMechanic.email.toLowerCase(),
     requestedDueDate: null,
+    approvedDueDate: null,
     reason:
       'The cooling-system repair needs additional diagnostic time before the work can be completed safely.',
     reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
@@ -502,6 +505,7 @@ export async function seedRelationalDemoData(
         actorEmail: extension.actorEmail,
         previousDueDate: activeSchedule.targetDueDate,
         requestedDueDate: null,
+        approvedDueDate: null,
         reason: extension.reason,
         recordedAt: daysAgo(2),
       },

@@ -17,6 +17,16 @@ function records(value: unknown): UnknownRecord[] {
   return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
+function checklistLabel(item: UnknownRecord): string {
+  return typeof item.label === 'string' && item.label.trim()
+    ? item.label
+    : 'Checklist item';
+}
+
+function checklistItemId(item: UnknownRecord): string {
+  return typeof item.id === 'string' ? item.id : '';
+}
+
 export type AssignedChecklistItem = {
   id: string;
   text: string;
@@ -162,11 +172,7 @@ export function applyWorkOrderWorkflow(
       throw new ForbiddenException(
         'Only the assigned mechanic can execute the work.',
       );
-    for (const key of [
-      'inspectionItems',
-      'inspectorRemarks',
-      'laborCost',
-    ])
+    for (const key of ['inspectionItems', 'inspectorRemarks', 'laborCost'])
       if (incoming[key] !== undefined) progress[key] = incoming[key];
     if (incoming.partDetails !== undefined) {
       const previousParts = isRecord(prior.partDetails)
@@ -192,7 +198,9 @@ export function applyWorkOrderWorkflow(
           ...existing,
           ...Object.fromEntries(
             ['partsUsed', 'quantity', 'materialCost']
-              .filter((key) => Object.prototype.hasOwnProperty.call(requestedValue, key))
+              .filter((key) =>
+                Object.prototype.hasOwnProperty.call(requestedValue, key),
+              )
               .map((key) => [key, requestedValue[key]]),
           ),
         };
@@ -267,7 +275,10 @@ export function applyWorkOrderWorkflow(
         });
         const requiredPhotoIds = new Set([
           ...execution
-            .filter((item) => item.status === 'changed' && typeof item.id === 'string')
+            .filter(
+              (item) =>
+                item.status === 'changed' && typeof item.id === 'string',
+            )
             .map((item) => String(item.id)),
           ...(assignedItems ?? [])
             .filter((item) => item.requiresPhoto)
@@ -280,12 +291,20 @@ export function applyWorkOrderWorkflow(
         });
         if (missingParts.length || missingPhotos.length) {
           const labels = new Map(
-            execution.map((item) => [String(item.id ?? ''), String(item.label ?? 'Checklist item')]),
+            execution.map((item) => [
+              checklistItemId(item),
+              checklistLabel(item),
+            ]),
           );
           const missing = [
-            ...missingParts.map((item) => `${item.label}: enter the part, quantity, and unit price.`),
-            ...missingPhotos
-              .map((itemId) => `${labels.get(itemId) ?? 'Checklist item'}: ask the assigned mechanic to attach the required photo.`),
+            ...missingParts.map(
+              (item) =>
+                `${checklistLabel(item)}: enter the part, quantity, and unit price.`,
+            ),
+            ...missingPhotos.map(
+              (itemId) =>
+                `${labels.get(itemId) ?? 'Checklist item'}: ask the assigned mechanic to attach the required photo.`,
+            ),
           ];
           throw new BadRequestException(missing.join('\n'));
         }
@@ -477,7 +496,9 @@ export function applyWorkOrderWorkflow(
           if (!isRecord(requestedValue)) continue;
           const priorValue = previousParts[itemId];
           const priorEntry = isRecord(priorValue) ? priorValue : {};
-          if (Object.prototype.hasOwnProperty.call(requestedValue, 'attachments')) {
+          if (
+            Object.prototype.hasOwnProperty.call(requestedValue, 'attachments')
+          ) {
             mechanicParts[itemId] = {
               ...priorEntry,
               attachments: requestedValue.attachments,
@@ -493,7 +514,9 @@ export function applyWorkOrderWorkflow(
           ? progress.partDetails
           : {};
         const missingChangedPhotos = items
-          .filter((item) => item.status === 'changed' && typeof item.id === 'string')
+          .filter(
+            (item) => item.status === 'changed' && typeof item.id === 'string',
+          )
           .filter((item) => {
             const rawPart = partDetails[String(item.id)];
             const part = isRecord(rawPart) ? rawPart : {};
@@ -501,7 +524,7 @@ export function applyWorkOrderWorkflow(
           });
         if (missingChangedPhotos.length) {
           throw new BadRequestException(
-            `Upload a photo for each changed item:\n${missingChangedPhotos.map((item) => `- ${item.label}`).join('\n')}`,
+            `Upload a photo for each changed item:\n${missingChangedPhotos.map((item) => `- ${checklistLabel(item)}`).join('\n')}`,
           );
         }
         progress.workflowStatus = 'Done';

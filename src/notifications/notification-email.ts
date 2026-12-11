@@ -16,7 +16,10 @@ const BRAND = {
   gold: '#e8b800',
 };
 
-const TONES: Record<Tone, { background: string; color: string; border: string }> = {
+const TONES: Record<
+  Tone,
+  { background: string; color: string; border: string }
+> = {
   info: { background: '#eef2ff', color: '#3730a3', border: '#c7d2fe' },
   success: { background: '#ecfdf5', color: '#047857', border: '#a7f3d0' },
   warning: { background: '#fffbeb', color: '#b45309', border: '#fde68a' },
@@ -52,7 +55,9 @@ export function buildNotificationEmailHtml(
   const title = escapeHtml(notification.title);
   const message = escapeHtml(notification.message);
   const category = escapeHtml(notification.category.replace(/_/g, ' '));
-  const preheader = escapeHtml(`${notification.title}. ${notification.message}`);
+  const preheader = escapeHtml(
+    `${notification.title}. ${notification.message}`,
+  );
   const tone = TONES[toneFor(notification.eventCode)];
 
   return `<!doctype html>

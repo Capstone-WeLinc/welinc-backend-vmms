@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Env } from '../../../../config/env';
 import {
   VrmsRepairIntegrationStatus,
   VrmsRetirementDecision,
@@ -46,7 +47,7 @@ function createService(
     fleetChanges as unknown as BmsFleetChangesService,
     {
       get: jest.fn().mockReturnValue('https://gateway.example.invalid'),
-    } as unknown as ConfigService,
+    } as unknown as ConfigService<Env, true>,
     tokens as never,
   );
 }

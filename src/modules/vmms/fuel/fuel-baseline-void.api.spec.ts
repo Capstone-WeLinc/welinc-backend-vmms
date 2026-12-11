@@ -37,7 +37,11 @@ describe('Fuel baseline and void API behavior', () => {
   };
   let nextId = 1;
 
-  const actor = {
+  const actor: {
+    sub: string;
+    email: string;
+    roles: { role: UserRole; system: SystemType }[];
+  } = {
     sub: 'ops-user',
     email: 'ops@example.test',
     roles: vmmsOperations,
