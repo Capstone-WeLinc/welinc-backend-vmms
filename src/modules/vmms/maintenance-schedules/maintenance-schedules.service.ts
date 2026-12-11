@@ -947,6 +947,10 @@ export class MaintenanceSchedulesService {
               actorName: true,
               reason: true,
               reviewStatus: true,
+              reviewedById: true,
+              reviewedByName: true,
+              reviewReason: true,
+              createdAt: true,
               reviewedAt: true,
               activatedAt: true,
               consumedAt: true,
@@ -2683,7 +2687,7 @@ export class MaintenanceSchedulesService {
             { reviewStatus: MaintenanceCancellationReviewStatus.PENDING },
             {
               reviewStatus: MaintenanceCancellationReviewStatus.APPROVED,
-              activatedAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
+              activatedAt: { gt: new Date(Date.now() - 15 * 60 * 1000) },
             },
           ],
         },
@@ -2827,6 +2831,11 @@ export class MaintenanceSchedulesService {
           decision === 'APPROVE'
             ? MaintenanceCancellationReviewStatus.APPROVED
             : MaintenanceCancellationReviewStatus.REJECTED,
+        reviewedById: actor.sub,
+        reviewedByName: actor.name,
+        reviewReason:
+          decision === 'REJECT' ? (reason as string).trim() : null,
+        reviewedAt,
         activatedAt: decision === 'APPROVE' ? reviewedAt : null,
       };
     });
@@ -2866,7 +2875,7 @@ export class MaintenanceSchedulesService {
           scheduleId: id,
           consumedAt: null,
           reviewStatus: MaintenanceCancellationReviewStatus.APPROVED,
-          activatedAt: { gte: new Date(now.getTime() - 15 * 60 * 1000) },
+          activatedAt: { gt: new Date(now.getTime() - 15 * 60 * 1000) },
         },
         orderBy: { activatedAt: 'desc' },
       });
@@ -2974,8 +2983,9 @@ export class MaintenanceSchedulesService {
       const consumed = await tx.maintenanceLogEditUnlock.updateMany({
         where: {
           id: unlock.id,
+          reviewStatus: MaintenanceCancellationReviewStatus.APPROVED,
           consumedAt: null,
-          createdAt: { gte: new Date(now.getTime() - 15 * 60 * 1000) },
+          activatedAt: { gt: new Date(now.getTime() - 15 * 60 * 1000) },
         },
         data: { consumedAt: now },
       });
