@@ -156,6 +156,7 @@ export async function seedRelationalDemoData(
     'wob-brake-inspection-odometer-overdue',
     'pxw-general-inspection-cancelled',
     'nre-brake-inspection-upcoming',
+    'active-cooling-service-nfh',
   ];
   const scheduleIds = scheduleIdentities.map((identity) =>
     seedId(`schedule:${identity}`),
@@ -370,19 +371,109 @@ export async function seedRelationalDemoData(
     skipDuplicates: true,
   });
 
-  const activeSchedule = requiredSchedule('cak-outsourced-fuel-injection-service');
-  const extensionId = seedId('schedule-extension:cak-brake-inspection');
-  const extensionRequestedDate = new Date(
-    (activeSchedule.targetDueDate ?? dateOnlyDaysAgo(-7)).getTime() +
-      7 * 24 * 60 * 60 * 1000,
+  const pendingCancellationSchedule = requiredSchedule(
+    'nre-brake-inspection-upcoming',
   );
-  const extensionData = {
-    scheduleId: activeSchedule.id,
+  const pendingCancellationData = {
+    scheduleId: pendingCancellationSchedule.id,
     actorId: operations.authUserId,
     actorName: operations.name,
     actorEmail: operations.email.toLowerCase(),
-    requestedDueDate: extensionRequestedDate,
-    reason: 'Replacement parts are delayed; the provider requested additional time to complete the repair.',
+    reason:
+      'The vehicle was reassigned to a higher-priority delivery route before maintenance started.',
+    previousStatus: pendingCancellationSchedule.status,
+    reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
+    reviewedById: null,
+    reviewedByName: null,
+    reviewedByEmail: null,
+    reviewReason: null,
+    reviewedAt: null,
+    createdAt: daysAgo(1),
+  };
+  await prisma.maintenanceScheduleCancellation.upsert({
+    where: { id: seedId('schedule-cancellation:nre-brake-inspection-pending') },
+    update: pendingCancellationData,
+    create: {
+      id: seedId('schedule-cancellation:nre-brake-inspection-pending'),
+      ...pendingCancellationData,
+    },
+  });
+
+  const legacyExtensionId = seedId('schedule-extension:cak-brake-inspection');
+  const legacyExtension = await prisma.maintenanceScheduleExtension.findUnique({
+    where: { id: legacyExtensionId },
+  });
+  if (legacyExtension?.reviewStatus === MaintenanceScheduleExtensionReviewStatus.PENDING) {
+    const now = new Date();
+    const legacySchedule = await prisma.maintenanceSchedule.findUnique({
+      where: { id: legacyExtension.scheduleId },
+      select: { targetDueDate: true },
+    });
+    const rejected = await prisma.maintenanceScheduleExtension.updateMany({
+      where: {
+        id: legacyExtension.id,
+        reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
+      },
+      data: {
+        reviewStatus: MaintenanceScheduleExtensionReviewStatus.REJECTED,
+        reviewedById: admin.authUserId,
+        reviewedByName: admin.name,
+        reviewedByEmail: admin.email.toLowerCase(),
+        reviewReason:
+          'This legacy demo request used Operations as the requester. The corrected fixture is submitted by the assigned Mechanic.',
+        reviewedAt: now,
+      },
+    });
+    if (rejected.count === 1) {
+      await prisma.maintenanceScheduleExtensionAudit.createMany({
+        data: [
+          {
+            id: seedId('schedule-extension-audit:cak-legacy-rejected'),
+            scheduleId: legacyExtension.scheduleId,
+            extensionId: legacyExtension.id,
+            eventType: MaintenanceScheduleExtensionAuditEventType.REJECTED,
+            actorId: admin.authUserId,
+            actorName: admin.name,
+            actorEmail: admin.email.toLowerCase(),
+            previousDueDate: legacySchedule?.targetDueDate ?? null,
+            requestedDueDate: legacyExtension.requestedDueDate,
+            reason:
+              'This legacy demo request used Operations as the requester. The corrected fixture is submitted by the assigned Mechanic.',
+            recordedAt: now,
+          },
+        ],
+        skipDuplicates: true,
+      });
+    }
+  }
+
+  const activeSchedule = requiredSchedule('active-cooling-service-nfh');
+  const extensionMechanic = activeSchedule.assignedMechanicId
+    ? await prisma.vmmsPerson.findUnique({
+        where: { authUserId: activeSchedule.assignedMechanicId },
+      })
+    : null;
+  if (
+    !extensionMechanic ||
+    !extensionMechanic.isActive ||
+    extensionMechanic.deleted ||
+    extensionMechanic.erased ||
+    !extensionMechanic.roles.includes('MECHANIC') ||
+    extensionMechanic.temporaryRoles.includes('MECHANIC')
+  ) {
+    throw new Error(
+      'Cannot seed the extension review fixture: its assigned mechanic must be active and have a permanent VMMS Mechanic role.',
+    );
+  }
+  const extensionId = seedId('schedule-extension:nfh-cooling-service');
+  const extensionData = {
+    scheduleId: activeSchedule.id,
+    actorId: extensionMechanic.authUserId,
+    actorName: extensionMechanic.name,
+    actorEmail: extensionMechanic.email.toLowerCase(),
+    requestedDueDate: null,
+    reason:
+      'The cooling-system repair needs additional diagnostic time before the work can be completed safely.',
     reviewStatus: MaintenanceScheduleExtensionReviewStatus.PENDING,
     reviewedById: null,
     reviewedByName: null,
@@ -402,15 +493,15 @@ export async function seedRelationalDemoData(
   await prisma.maintenanceScheduleExtensionAudit.createMany({
     data: [
       {
-        id: seedId('schedule-extension-audit:cak-requested'),
+        id: seedId('schedule-extension-audit:nfh-cooling-service-requested'),
         scheduleId: activeSchedule.id,
         extensionId: extension.id,
         eventType: MaintenanceScheduleExtensionAuditEventType.REQUESTED,
-        actorId: operations.authUserId,
-        actorName: operations.name,
-        actorEmail: operations.email.toLowerCase(),
+        actorId: extension.actorId,
+        actorName: extension.actorName,
+        actorEmail: extension.actorEmail,
         previousDueDate: activeSchedule.targetDueDate,
-        requestedDueDate: extension.requestedDueDate,
+        requestedDueDate: null,
         reason: extension.reason,
         recordedAt: daysAgo(2),
       },
