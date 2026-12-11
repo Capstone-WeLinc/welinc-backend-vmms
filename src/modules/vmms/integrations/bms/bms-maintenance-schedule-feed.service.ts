@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { PrismaService } from '../../../../shared/prisma.service';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -41,17 +45,44 @@ export class BmsMaintenanceScheduleFeedService {
     const plates = [...new Set(page.map((schedule) => schedule.vehicleId))];
     const vehicles = plates.length
       ? await this.prisma.vehicle.findMany({
-          where: { plateNumber: { in: plates } },
+          where: {
+            OR: plates.map((plateNumber) => ({
+              plateNumber: { equals: plateNumber, mode: 'insensitive' as const },
+            })),
+          },
           select: { id: true, plateNumber: true },
         })
       : [];
-    const vehicleByPlate = new Map(
-      vehicles.map((vehicle) => [vehicle.plateNumber.toUpperCase(), vehicle]),
-    );
+    const vehiclesByPlate = new Map<string, typeof vehicles>();
+    for (const vehicle of vehicles) {
+      const key = vehicle.plateNumber.trim().toUpperCase();
+      const matches = vehiclesByPlate.get(key) ?? [];
+      matches.push(vehicle);
+      vehiclesByPlate.set(key, matches);
+    }
+
+    const terminalStatuses = new Set(['CANCELLED', 'COMPLETED']);
+    const unresolvedSchedules = page.filter((schedule) => {
+      if (schedule.deletedAt || terminalStatuses.has(schedule.status)) return false;
+      return (
+        vehiclesByPlate.get(schedule.vehicleId.trim().toUpperCase())?.length !==
+        1
+      );
+    });
+    if (unresolvedSchedules.length) {
+      throw new ServiceUnavailableException({
+        code: 'VMMS_SCHEDULE_VEHICLE_UNRESOLVED',
+        message:
+          'VMMS cannot publish this schedule page because an active maintenance schedule has a missing or ambiguous vehicle record.',
+        scheduleIds: unresolvedSchedules.map((schedule) => schedule.id),
+      });
+    }
 
     return {
       items: page.map((schedule) => {
-        const vehicle = vehicleByPlate.get(schedule.vehicleId.toUpperCase());
+        const vehicle = vehiclesByPlate.get(
+          schedule.vehicleId.trim().toUpperCase(),
+        )?.[0];
         return {
           scheduleId: schedule.id,
           version: schedule.bmsFeedVersion,

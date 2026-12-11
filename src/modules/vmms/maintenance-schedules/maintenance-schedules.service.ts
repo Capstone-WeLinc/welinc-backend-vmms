@@ -923,6 +923,7 @@ export class MaintenanceSchedulesService {
           dueDate: canonical.dueDate,
           dueOdometer: canonical.dueOdometer,
           date: this.formatDateOnly(schedule.createdAt),
+          startedAt: schedule.startedAt,
           completedAt: schedule.completedAt,
           updatedAt: schedule.updatedAt,
           startDate: this.formatDateOnly(schedule.startDate),
@@ -981,6 +982,7 @@ export class MaintenanceSchedulesService {
         title: string | null;
         status: string | null;
         created_at: Date | string | null;
+        started_at?: Date | string | null;
         completed_at?: Date | string | null;
         updated_at?: Date | string | null;
         start_date?: Date | string | null;
@@ -1025,7 +1027,7 @@ export class MaintenanceSchedulesService {
         ? 'WHERE deleted_at IS NULL'
         : '';
       const rows = await this.prisma.$queryRawUnsafe<RawScheduleRow[]>(
-        `SELECT id, ${optionalColumn('work_order_number')} AS work_order_number, ${optionalColumn('log_number')} AS log_number, ${optionalColumn('vehicle_id')} AS vehicleId, title, status, ${optionalColumn('priority')} AS priority, ${optionalColumn('created_at')} AS created_at, ${optionalColumn('completed_at')} AS completed_at, ${optionalColumn('updated_at')} AS updated_at, ${optionalColumn('start_date')} AS start_date, ${optionalColumn('target_due_date')} AS target_due_date, ${optionalColumn('expected_return_date')} AS expected_return_date, ${optionalColumn('scheduled_date')} AS scheduled_date, assigned_mechanic, ${optionalColumn('chief_mechanic_id')} AS chief_mechanic_id, ${optionalColumn('chief_mechanic')} AS chief_mechanic, account_type, ${optionalColumn('outsourced_provider')} AS outsourced_provider, checklist_template_id, ${optionalColumn('garage_id')} AS garage_id, odometer_reading, trigger_type, ${optionalColumn('interval_km')} AS interval_km, ${optionalColumn('buffer_distance_km')} AS buffer_distance_km, ${optionalColumn('starting_reference_reading_km')} AS starting_reference_reading_km, ${optionalColumn('interval_type')} AS interval_type, ${optionalColumn('time_interval_value')} AS time_interval_value, ${optionalColumn('time_interval_unit')} AS time_interval_unit, ${optionalColumn('start_reference_date')} AS start_reference_date, ${optionalColumn('previous_schedule_id')} AS previous_schedule_id, ${optionalColumn('work_order_progress')} AS work_order_progress, ${optionalColumn('approval_status')} AS approval_status, ${optionalColumn('parts_cost')} AS parts_cost, ${optionalColumn('labor_cost')} AS labor_cost, ${optionalColumn('total_cost')} AS total_cost FROM maintenance_schedules ${whereClause} ORDER BY ${dateOrder} DESC`,
+        `SELECT id, ${optionalColumn('work_order_number')} AS work_order_number, ${optionalColumn('log_number')} AS log_number, ${optionalColumn('vehicle_id')} AS vehicleId, title, status, ${optionalColumn('priority')} AS priority, ${optionalColumn('created_at')} AS created_at, ${optionalColumn('started_at')} AS started_at, ${optionalColumn('completed_at')} AS completed_at, ${optionalColumn('updated_at')} AS updated_at, ${optionalColumn('start_date')} AS start_date, ${optionalColumn('target_due_date')} AS target_due_date, ${optionalColumn('expected_return_date')} AS expected_return_date, ${optionalColumn('scheduled_date')} AS scheduled_date, assigned_mechanic, ${optionalColumn('chief_mechanic_id')} AS chief_mechanic_id, ${optionalColumn('chief_mechanic')} AS chief_mechanic, account_type, ${optionalColumn('outsourced_provider')} AS outsourced_provider, checklist_template_id, ${optionalColumn('garage_id')} AS garage_id, odometer_reading, trigger_type, ${optionalColumn('interval_km')} AS interval_km, ${optionalColumn('buffer_distance_km')} AS buffer_distance_km, ${optionalColumn('starting_reference_reading_km')} AS starting_reference_reading_km, ${optionalColumn('interval_type')} AS interval_type, ${optionalColumn('time_interval_value')} AS time_interval_value, ${optionalColumn('time_interval_unit')} AS time_interval_unit, ${optionalColumn('start_reference_date')} AS start_reference_date, ${optionalColumn('previous_schedule_id')} AS previous_schedule_id, ${optionalColumn('work_order_progress')} AS work_order_progress, ${optionalColumn('approval_status')} AS approval_status, ${optionalColumn('parts_cost')} AS parts_cost, ${optionalColumn('labor_cost')} AS labor_cost, ${optionalColumn('total_cost')} AS total_cost FROM maintenance_schedules ${whereClause} ORDER BY ${dateOrder} DESC`,
       );
       const checklistItemsByTemplateId = new Map<
         string,
@@ -1100,6 +1102,7 @@ export class MaintenanceSchedulesService {
           computedStatus: canonical.computedStatus,
           priority: r.priority ?? MaintenancePriority.MEDIUM,
           date: this.formatDateOnly(r.created_at ?? r.scheduled_date ?? null),
+          startedAt: r.started_at ?? null,
           completedAt: r.completed_at ?? null,
           updatedAt: r.updated_at ?? r.created_at ?? null,
           startDate: this.formatDateOnly(r.start_date ?? null),
@@ -1305,6 +1308,7 @@ export class MaintenanceSchedulesService {
         : null,
       previousScheduleId: schedule.previousScheduleId ?? null,
       approvalStatus: schedule.approvalStatus,
+      startedAt: schedule.startedAt,
       workOrderProgress: progressForClient(schedule),
       partsCost: costs.partsCost,
       laborCost: costs.laborCost,
@@ -1604,6 +1608,7 @@ export class MaintenanceSchedulesService {
       startReferenceDate: this.formatDateOnly(schedule.startReferenceDate),
       previousScheduleId: schedule.previousScheduleId ?? null,
       approvalStatus: schedule.approvalStatus,
+      startedAt: schedule.startedAt,
       workOrderProgress: progressForClient(schedule),
       partsCost: costs.partsCost,
       laborCost: costs.laborCost,
@@ -3226,6 +3231,9 @@ export class MaintenanceSchedulesService {
       ...(workflow.status === MaintenanceStatus.COMPLETED
         ? { completedAt: new Date() }
         : {}),
+      ...(action === 'START'
+        ? { startedAt: accessible.startedAt ?? new Date() }
+        : {}),
       ...(action === 'SUBMIT' ? { odometerReading: serviceOdometer } : {}),
       partsCost: normalizedCosts.partsCost,
       laborCost: normalizedCosts.laborCost,
@@ -3479,6 +3487,7 @@ export class MaintenanceSchedulesService {
           }
         : null,
       approvalStatus: schedule.approvalStatus,
+      startedAt: schedule.startedAt,
       workOrderProgress: progressForClient(schedule),
       ...(this.repairReferrals
         ? {
