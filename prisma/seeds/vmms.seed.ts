@@ -1416,6 +1416,13 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
 
     const createdAt = fixtureDate(-fixture.createdDaysAgo);
     const isCompleted = fixture.status === MaintenanceStatus.COMPLETED;
+    const hasStarted =
+      fixture.status === MaintenanceStatus.IN_PROGRESS ||
+      fixture.status === MaintenanceStatus.DONE ||
+      isCompleted ||
+      (fixture.status === MaintenanceStatus.OVERDUE &&
+        fixture.overdueFromStatus === MaintenanceStatus.IN_PROGRESS);
+    const startedAt = hasStarted ? createdAt : null;
     const truck = demoFleet.find(
       (entry) => entry.plateNumber === fixture.vehiclePlate,
     )!;
@@ -1647,6 +1654,8 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       startReferenceDate: startReferenceDate ?? undefined,
       startDate: createdAt,
       targetDueDate: isCompleted ? createdAt : undefined,
+      expectedReturnDate: null,
+      startedAt,
       chiefMechanicId: chiefMechanic.userId,
       chiefMechanic: chiefMechanic.name,
       assignedMechanicId,
@@ -1879,6 +1888,8 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       startReferenceDate: isTimeRecurring ? referenceDate : null,
       previousScheduleId: completedSchedule.id,
       workOrderProgress: Prisma.DbNull,
+      expectedReturnDate: null,
+      startedAt: null,
       partsCost: null,
       laborCost: null,
       totalCost: null,
