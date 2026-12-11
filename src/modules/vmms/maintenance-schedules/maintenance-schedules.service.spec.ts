@@ -102,7 +102,19 @@ describe('MaintenanceSchedulesService', () => {
         startReferenceDate: null,
         previousScheduleId: null,
         approvalStatus: 'UNVERIFIED',
-        workOrderProgress: null,
+        workOrderProgress: {
+          laborCost: 45.25,
+          partsCost: 125.5,
+          totalCost: 170.75,
+          partDetails: {
+            belt: {
+              partsUsed: 'Drive belt',
+              quantity: '1',
+              materialCost: '125.50',
+              attachments: [{ id: 'photo-1', name: 'belt.jpg' }],
+            },
+          },
+        },
         vrmsRepairReferrals: [],
         partsCost: 125.5,
         laborCost: 45.25,
@@ -120,6 +132,12 @@ describe('MaintenanceSchedulesService', () => {
     expect(mechanicResult[0]).not.toHaveProperty('partsCost');
     expect(mechanicResult[0]).not.toHaveProperty('laborCost');
     expect(mechanicResult[0]).not.toHaveProperty('totalCost');
+    expect(mechanicResult[0].workOrderProgress).toMatchObject({
+      partDetails: { belt: { attachments: [{ id: 'photo-1', name: 'belt.jpg' }] } },
+    });
+    expect(mechanicResult[0].workOrderProgress.partDetails.belt).not.toHaveProperty('partsUsed');
+    expect(mechanicResult[0].workOrderProgress.partDetails.belt).not.toHaveProperty('quantity');
+    expect(mechanicResult[0].workOrderProgress.partDetails.belt).not.toHaveProperty('materialCost');
 
     const chiefResult = await service.findAll({
       sub: 'chief-1',
@@ -129,6 +147,11 @@ describe('MaintenanceSchedulesService', () => {
     expect(chiefResult[0].partsCost).toBe(125.5);
     expect(chiefResult[0].laborCost).toBe(45.25);
     expect(chiefResult[0].totalCost).toBe(170.75);
+    expect(chiefResult[0].workOrderProgress.partDetails.belt).toMatchObject({
+      partsUsed: 'Drive belt',
+      quantity: '1',
+      materialCost: '125.50',
+    });
   });
 
   it('formats created dates using the Philippine calendar day', async () => {
