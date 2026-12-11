@@ -81,6 +81,7 @@ type ScheduleInboxNotification = {
   title: string;
   message: string;
   type: 'info' | 'warning' | 'critical';
+  eventCode?: string;
   dedupeKeyPrefix: string;
 };
 
@@ -229,6 +230,9 @@ export class MaintenanceSchedulesService {
         message: notification.message,
         type: notification.type,
         category: 'MAINTENANCE',
+        ...(notification.eventCode
+          ? { eventCode: notification.eventCode }
+          : {}),
         actionType: 'MAINTENANCE_SCHEDULE',
         actionTargetId: scheduleId,
         dedupeKey: `${notification.dedupeKeyPrefix}:${recipientId}`,
@@ -301,6 +305,9 @@ export class MaintenanceSchedulesService {
         message: notification.message,
         type: notification.type,
         category: 'MAINTENANCE',
+        ...(notification.eventCode
+          ? { eventCode: notification.eventCode }
+          : {}),
         actionType: 'MAINTENANCE_SCHEDULE',
         actionTargetId: scheduleId,
         dedupeKey: `${notification.dedupeKeyPrefix}:${recipientId}`,
@@ -3499,6 +3506,7 @@ export class MaintenanceSchedulesService {
               title: 'Work order awaiting review',
               message: `${workOrder} (${updated.vehicleId}) was submitted by ${updated.assignedMechanic} and is ready for Chief Mechanic inspection.`,
               type: 'info',
+              eventCode: 'WORK_ORDER_SUBMITTED',
               dedupeKeyPrefix: `work-order-submission:${updated.id}:${updated.updatedAt.getTime()}`,
             },
             updated.chiefMechanicId,
