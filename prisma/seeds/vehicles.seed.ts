@@ -48,6 +48,7 @@ export async function seedVehicles(prisma: Prisma.TransactionClient) {
         model: truck.model,
         year: truck.year,
         truckSizeCategory: truck.truckSizeCategory,
+        dimensions: truck.dimensions,
         capacity: truck.capacity,
         garageId: garageIds.get(garageName)!,
         engineType: 'Diesel',

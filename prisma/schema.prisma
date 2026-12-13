@@ -241,6 +241,7 @@ model Vehicle {
   year                         Int?
   engineType                   String?                       @map("engine_type") @db.VarChar(50)
   truckSizeCategory            String?                       @map("truck_size_category") @db.VarChar(50)
+  dimensions                   String?                       @db.VarChar(100)
   capacity                     Int                           @default(0) @map("capacity")
   status                       VehicleStatus                 @default(AVAILABLE)
   availabilityVersion          Int                           @default(0) @map("availability_version")

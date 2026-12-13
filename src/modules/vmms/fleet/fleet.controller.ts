@@ -30,13 +30,13 @@ function dateOnly(value: Date | null) {
 export class FleetController {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async expectedBackDates(
+  private async maintenanceDetails(
     vehicles: Array<{ plateNumber: string; status: VehicleStatus }>,
   ) {
     const maintenanceVehicles = vehicles.filter(
       (vehicle) => vehicle.status === VehicleStatus.UNDER_MAINTENANCE,
     );
-    if (!maintenanceVehicles.length) return new Map<string, string | null>();
+    if (!maintenanceVehicles.length) return new Map();
 
     const schedules = await this.prisma.maintenanceSchedule.findMany({
       where: {
@@ -56,13 +56,24 @@ export class FleetController {
         vehicleId: true,
         status: true,
         workOrderProgress: true,
+        workOrderNumber: true,
+        title: true,
+        startedAt: true,
+        updatedAt: true,
         targetDueDate: true,
         expectedReturnDate: true,
       },
     });
-    const estimates = new Map<
+    const details = new Map<
       string,
-      { latestDate: string | null; missingDate: boolean }
+      {
+        latestDate: string | null;
+        missingDate: boolean;
+        statusReason: string | null;
+        statusSince: string | null;
+        statusRemarks: string | null;
+        latestWorkOrderAt: number;
+      }
     >();
     for (const schedule of schedules) {
       const isActive =
@@ -75,25 +86,56 @@ export class FleetController {
       const estimate = dateOnly(
         schedule.targetDueDate ?? schedule.expectedReturnDate,
       );
-      const current = estimates.get(schedule.vehicleId) ?? {
+      const progress =
+        schedule.workOrderProgress &&
+        typeof schedule.workOrderProgress === 'object' &&
+        !Array.isArray(schedule.workOrderProgress)
+          ? (schedule.workOrderProgress as Record<string, unknown>)
+          : {};
+      const current = details.get(schedule.vehicleId) ?? {
         latestDate: null,
         missingDate: false,
+        statusReason: null,
+        statusSince: null,
+        statusRemarks: null,
+        latestWorkOrderAt: -1,
       };
       if (!estimate) current.missingDate = true;
       else if (!current.latestDate || estimate > current.latestDate) {
         current.latestDate = estimate;
       }
-      estimates.set(schedule.vehicleId, current);
+      const workOrderAt = (schedule.startedAt ?? schedule.updatedAt).getTime();
+      if (workOrderAt >= current.latestWorkOrderAt) {
+        current.latestWorkOrderAt = workOrderAt;
+        current.statusReason = schedule.title || schedule.workOrderNumber;
+        current.statusSince = schedule.startedAt?.toISOString() ?? null;
+        current.statusRemarks =
+          typeof progress.maintenanceRemarks === 'string'
+            ? progress.maintenanceRemarks
+            : null;
+      }
+      details.set(schedule.vehicleId, current);
     }
-    const expectedBackDates = new Map<string, string | null>();
+    const maintenanceDetails = new Map<
+      string,
+      {
+        expectedBackAt: string | null;
+        statusReason: string | null;
+        statusSince: string | null;
+        statusRemarks: string | null;
+      }
+    >();
     for (const vehicle of maintenanceVehicles) {
-      const estimate = estimates.get(vehicle.plateNumber);
-      expectedBackDates.set(
-        vehicle.plateNumber,
-        estimate && !estimate.missingDate ? estimate.latestDate : null,
-      );
+      const detail = details.get(vehicle.plateNumber);
+      maintenanceDetails.set(vehicle.plateNumber, {
+        expectedBackAt:
+          detail && !detail.missingDate ? detail.latestDate : null,
+        statusReason: detail?.statusReason ?? null,
+        statusSince: detail?.statusSince ?? null,
+        statusRemarks: detail?.statusRemarks ?? null,
+      });
     }
-    return expectedBackDates;
+    return maintenanceDetails;
   }
 
   @ServiceRoute('fleet.read', 'bms', 'vrms')
@@ -118,6 +160,7 @@ export class FleetController {
         model: true,
         year: true,
         truckSizeCategory: true,
+        dimensions: true,
         capacity: true,
         odometer: true,
         status: true,
@@ -126,11 +169,16 @@ export class FleetController {
         updatedAt: true,
       },
     });
-    const expectedBackDates = await this.expectedBackDates(rows);
+    const maintenanceDetails = await this.maintenanceDetails(rows);
     return {
       vehicles: rows.map((vehicle) => ({
         ...vehicle,
-        expectedBackAt: expectedBackDates.get(vehicle.plateNumber) ?? null,
+        ...(maintenanceDetails.get(vehicle.plateNumber) ?? {
+          expectedBackAt: null,
+          statusReason: null,
+          statusSince: null,
+          statusRemarks: null,
+        }),
         isAssignable: vehicle.status === 'AVAILABLE',
       })),
     };
@@ -152,6 +200,7 @@ export class FleetController {
         model: true,
         year: true,
         truckSizeCategory: true,
+        dimensions: true,
         capacity: true,
         odometer: true,
         status: true,
@@ -165,10 +214,15 @@ export class FleetController {
         code: 'VEHICLE_NOT_FOUND',
         message: 'Vehicle not found.',
       });
-    const expectedBackDates = await this.expectedBackDates([vehicle]);
+    const maintenanceDetails = await this.maintenanceDetails([vehicle]);
     return {
       ...vehicle,
-      expectedBackAt: expectedBackDates.get(vehicle.plateNumber) ?? null,
+      ...(maintenanceDetails.get(vehicle.plateNumber) ?? {
+        expectedBackAt: null,
+        statusReason: null,
+        statusSince: null,
+        statusRemarks: null,
+      }),
       isAssignable: vehicle.status === 'AVAILABLE',
     };
   }

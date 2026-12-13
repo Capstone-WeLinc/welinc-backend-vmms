@@ -250,6 +250,7 @@ describe('inspection return workflow', () => {
       actor,
       assigned,
     );
+    expect(started.progress.mechanicReturnedItemIds).toEqual(['oil']);
     const resubmitted = applyWorkOrderWorkflow(
       {
         ...reviewSchedule,
@@ -257,7 +258,8 @@ describe('inspection return workflow', () => {
         workOrderProgress: started.progress,
         approvalStatus: MaintenanceApprovalStatus.UNVERIFIED,
       } as MaintenanceSchedule,
-      { executionItems: checked },
+      // A repair decision returns only the failed checklist item to the mechanic.
+      { executionItems: [checked[0]] },
       'SUBMIT',
       actor,
       assigned,
@@ -272,7 +274,6 @@ describe('inspection return workflow', () => {
       {
         inspectionItems: [
           { ...checked[0], status: 'notChecked', note: 'Work is incomplete.' },
-          { ...checked[1], status: 'pass' },
         ],
         inspectorRemarks: 'Finish the remaining maintenance before inspection.',
       },

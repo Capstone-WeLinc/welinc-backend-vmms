@@ -233,6 +233,19 @@ export function applyWorkOrderWorkflow(
       );
     if (intent !== 'SAVE') {
       const execution = records(prior.executionItems);
+      const returnedItemIds = new Set(
+        Array.isArray(prior.mechanicReturnedItemIds)
+          ? prior.mechanicReturnedItemIds.filter(
+              (itemId): itemId is string => typeof itemId === 'string',
+            )
+          : [],
+      );
+      const reviewExecution = returnedItemIds.size
+        ? execution.filter(
+            (item) =>
+              typeof item.id === 'string' && returnedItemIds.has(item.id),
+          )
+        : execution;
       if (
         !items.length ||
         !items.every(
@@ -240,9 +253,11 @@ export function applyWorkOrderWorkflow(
             typeof item.status === 'string' &&
             ['pass', 'fail', 'notChecked'].includes(item.status),
         ) ||
-        execution.length !== items.length ||
+        (returnedItemIds.size > 0 &&
+          returnedItemIds.size !== reviewExecution.length) ||
+        reviewExecution.length !== items.length ||
         new Set(items.map((item) => item.id)).size !== items.length ||
-        !execution.every((item) =>
+        !reviewExecution.every((item) =>
           items.some((inspection) => inspection.id === item.id),
         )
       ) {
@@ -256,11 +271,21 @@ export function applyWorkOrderWorkflow(
         );
       if (intent === 'APPROVE') {
         const execution = records(prior.executionItems);
+        const returnedItemIds = new Set(
+          Array.isArray(prior.mechanicReturnedItemIds)
+            ? prior.mechanicReturnedItemIds.filter(
+                (itemId): itemId is string => typeof itemId === 'string',
+              )
+            : [],
+        );
         const partDetails = isRecord(progress.partDetails)
           ? progress.partDetails
           : {};
         const missingParts = execution.filter((item) => {
-          if (item.status !== 'changed' || typeof item.id !== 'string')
+          if (
+            typeof item.id !== 'string' ||
+            (item.status !== 'changed' && !returnedItemIds.has(item.id))
+          )
             return false;
           const rawPart = partDetails[item.id];
           const part = isRecord(rawPart) ? rawPart : {};
@@ -509,7 +534,21 @@ export function applyWorkOrderWorkflow(
       }
       if (intent === 'SUBMIT') {
         const items = records(progress.executionItems);
-        validateChecklistSubmission(items, assignedItems, progress.partDetails);
+        const returnedItemIds = new Set(
+          Array.isArray(prior.mechanicReturnedItemIds)
+            ? prior.mechanicReturnedItemIds.filter(
+                (itemId): itemId is string => typeof itemId === 'string',
+              )
+            : [],
+        );
+        const submissionItems = returnedItemIds.size
+          ? assignedItems?.filter((item) => returnedItemIds.has(item.id))
+          : assignedItems;
+        validateChecklistSubmission(
+          items,
+          submissionItems,
+          progress.partDetails,
+        );
         const partDetails = isRecord(progress.partDetails)
           ? progress.partDetails
           : {};

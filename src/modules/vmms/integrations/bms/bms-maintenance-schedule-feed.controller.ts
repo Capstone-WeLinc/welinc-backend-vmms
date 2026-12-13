@@ -14,7 +14,7 @@ import { BmsMaintenanceScheduleFeedService } from './bms-maintenance-schedule-fe
 type ServiceRequest = Request & { service?: ServiceToken };
 
 @Controller('integrations/bms')
-@ServiceRoute('fleet.read', 'bms')
+@ServiceRoute('maintenance.schedule.read', 'bms')
 export class BmsMaintenanceScheduleFeedController {
   constructor(private readonly feed: BmsMaintenanceScheduleFeedService) {}
 

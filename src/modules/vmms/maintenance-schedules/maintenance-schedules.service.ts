@@ -3091,6 +3091,7 @@ export class MaintenanceSchedulesService {
     partDetails: unknown,
     requireCompleteLines = true,
     executionItems?: unknown,
+    additionalItemIds: readonly string[] = [],
   ): number {
     if (
       !partDetails ||
@@ -3109,6 +3110,7 @@ export class MaintenanceSchedulesService {
           ),
         )
       : null;
+    for (const itemId of additionalItemIds) changedItemIds?.add(itemId);
     const total = Object.entries(
       partDetails as Record<
         string,
@@ -3306,19 +3308,31 @@ export class MaintenanceSchedulesService {
             >,
           )
         : [];
-    const changedItems = Array.isArray(progressRecord.executionItems)
-      ? progressRecord.executionItems.filter(
-          (item): item is Record<string, unknown> =>
-            isRecord(item) && item.status === 'changed',
-        )
-      : [];
+    const returnedItemIds =
+      action === 'APPROVE' && Array.isArray(storedProgress.mechanicReturnedItemIds)
+        ? storedProgress.mechanicReturnedItemIds.filter(
+            (itemId): itemId is string => typeof itemId === 'string',
+          )
+        : [];
+    const requiredPartItemIds = new Set([
+      ...returnedItemIds,
+      ...(Array.isArray(progressRecord.executionItems)
+        ? progressRecord.executionItems.flatMap((item) =>
+            isRecord(item) &&
+            item.status === 'changed' &&
+            typeof item.id === 'string'
+              ? [item.id]
+              : [],
+          )
+        : []),
+    ]);
     const partDetailsById =
       progressRecord.partDetails &&
       typeof progressRecord.partDetails === 'object'
         ? (progressRecord.partDetails as Record<string, unknown>)
         : {};
-    const hasIncompleteParts = changedItems.some((item) => {
-      const entry = partDetailsById[String(item.id)];
+    const hasIncompleteParts = [...requiredPartItemIds].some((itemId) => {
+      const entry = partDetailsById[itemId];
       if (!isRecord(entry)) return true;
       const unitPrice = this.normalizeCostValue(entry.materialCost);
       return (
@@ -3334,6 +3348,7 @@ export class MaintenanceSchedulesService {
       progressRecord.partDetails,
       action === 'APPROVE',
       progressRecord.executionItems,
+      returnedItemIds,
     );
     const normalizedCosts = {
       partsCost:
@@ -4161,9 +4176,6 @@ export class MaintenanceSchedulesService {
 
   private async resolveAssignedMechanic(data: CreateMaintenanceScheduleDto) {
     const name = this.getAssignedMechanic(data).trim();
-    if ((data.accountType ?? data.account_type) === AccountType.OUTSOURCED) {
-      return { assignedMechanic: name, assignedMechanicId: null };
-    }
     const users = await this.prisma.mechanic.findMany({
       where: {
         ...(data.assignedMechanicId
