@@ -32,6 +32,11 @@ enum VehicleStatus {
   UNDER_MAINTENANCE
 }
 
+enum MaintenanceCostThresholdPeriod {
+  MONTHLY
+  ANNUAL
+}
+
 enum VrmsRepairIntegrationStatus {
   OPEN
   COMPLETED
@@ -154,23 +159,23 @@ enum MaintenanceIntervalType {
 // ==========================================
 
 model Notification {
-  id                    String               @id @default(uuid()) @db.Uuid
-  userId                String               @map("user_id") @db.Uuid
-  title                 String               @db.VarChar(200)
-  message               String               @db.Text
-  type                  String               @default("info") @db.VarChar(30)
-  category              String               @default("GENERAL") @db.VarChar(30)
-  eventCode             String?              @map("event_code") @db.VarChar(60)
-  actionType            String?              @map("action_type") @db.VarChar(40)
-  actionTargetId        String?              @map("action_target_id") @db.Uuid
-  dedupeKey             String?              @unique @map("dedupe_key") @db.VarChar(255)
-  maintenanceScheduleId String?              @map("maintenance_schedule_id") @db.Uuid
-  maintenanceSchedule   MaintenanceSchedule? @relation(fields: [maintenanceScheduleId], references: [id], onDelete: SetNull)
-  channelsQueuedAt      DateTime?            @map("channels_queued_at") @db.Timestamptz(6)
+  id                    String                 @id @default(uuid()) @db.Uuid
+  userId                String                 @map("user_id") @db.Uuid
+  title                 String                 @db.VarChar(200)
+  message               String                 @db.Text
+  type                  String                 @default("info") @db.VarChar(30)
+  category              String                 @default("GENERAL") @db.VarChar(30)
+  eventCode             String?                @map("event_code") @db.VarChar(60)
+  actionType            String?                @map("action_type") @db.VarChar(40)
+  actionTargetId        String?                @map("action_target_id") @db.Uuid
+  dedupeKey             String?                @unique @map("dedupe_key") @db.VarChar(255)
+  maintenanceScheduleId String?                @map("maintenance_schedule_id") @db.Uuid
+  maintenanceSchedule   MaintenanceSchedule?   @relation(fields: [maintenanceScheduleId], references: [id], onDelete: SetNull)
+  channelsQueuedAt      DateTime?              @map("channels_queued_at") @db.Timestamptz(6)
   deliveries            NotificationDelivery[]
-  isRead                Boolean              @default(false) @map("is_read")
-  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  isRead                Boolean                @default(false) @map("is_read")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([userId, isRead, createdAt])
   @@index([userId, category, isRead, createdAt])
@@ -178,14 +183,14 @@ model Notification {
 }
 
 model VmmsNotificationPreference {
-  userId                    String   @id @map("user_id") @db.Uuid
-  odometerReminderEmail     Boolean  @default(false) @map("odometer_reminder_email")
-  odometerReminderPush      Boolean  @default(false) @map("odometer_reminder_push")
-  scheduledReportEmail      Boolean  @default(false) @map("scheduled_report_email")
-  scheduledReportPush       Boolean  @default(false) @map("scheduled_report_push")
-  systemAnnouncementEmail   Boolean  @default(false) @map("system_announcement_email")
-  systemAnnouncementPush    Boolean  @default(false) @map("system_announcement_push")
-  updatedAt                 DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  userId                  String   @id @map("user_id") @db.Uuid
+  odometerReminderEmail   Boolean  @default(false) @map("odometer_reminder_email")
+  odometerReminderPush    Boolean  @default(false) @map("odometer_reminder_push")
+  scheduledReportEmail    Boolean  @default(false) @map("scheduled_report_email")
+  scheduledReportPush     Boolean  @default(false) @map("scheduled_report_push")
+  systemAnnouncementEmail Boolean  @default(false) @map("system_announcement_email")
+  systemAnnouncementPush  Boolean  @default(false) @map("system_announcement_push")
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("vmms_notification_preferences")
 }
@@ -203,18 +208,18 @@ model VmmsPushDevice {
 }
 
 model NotificationDelivery {
-  id             String       @id @default(uuid()) @db.Uuid
-  notificationId String?      @map("notification_id") @db.Uuid
-  maintenanceNotificationId String? @map("maintenance_notification_id") @db.Uuid
-  channel        String       @db.VarChar(10)
-  status         String       @default("QUEUED") @db.VarChar(12)
-  attempts       Int          @default(0)
-  nextAttemptAt  DateTime     @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
-  lastError      String?      @map("last_error") @db.VarChar(100)
-  deliveredAt    DateTime?    @map("delivered_at") @db.Timestamptz(6)
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  notification   Notification? @relation(fields: [notificationId], references: [id], onDelete: Cascade)
-  maintenanceNotification MaintenanceNotification? @relation(fields: [maintenanceNotificationId], references: [id], onDelete: Cascade)
+  id                        String                   @id @default(uuid()) @db.Uuid
+  notificationId            String?                  @map("notification_id") @db.Uuid
+  maintenanceNotificationId String?                  @map("maintenance_notification_id") @db.Uuid
+  channel                   String                   @db.VarChar(10)
+  status                    String                   @default("QUEUED") @db.VarChar(12)
+  attempts                  Int                      @default(0)
+  nextAttemptAt             DateTime                 @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastError                 String?                  @map("last_error") @db.VarChar(100)
+  deliveredAt               DateTime?                @map("delivered_at") @db.Timestamptz(6)
+  createdAt                 DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  notification              Notification?            @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  maintenanceNotification   MaintenanceNotification? @relation(fields: [maintenanceNotificationId], references: [id], onDelete: Cascade)
 
   @@unique([notificationId, channel])
   @@unique([maintenanceNotificationId, channel])
@@ -234,25 +239,25 @@ model ScheduledFleetReport {
 }
 
 model Vehicle {
-  id                           String                        @id @default(uuid()) @db.Uuid
-  plateNumber                  String                        @unique @map("plate_number") @db.VarChar(20)
-  make                         String?                       @db.VarChar(80)
-  model                        String                        @db.VarChar(100)
+  id                           String                              @id @default(uuid()) @db.Uuid
+  plateNumber                  String                              @unique @map("plate_number") @db.VarChar(20)
+  make                         String?                             @db.VarChar(80)
+  model                        String                              @db.VarChar(100)
   year                         Int?
-  engineType                   String?                       @map("engine_type") @db.VarChar(50)
-  truckSizeCategory            String?                       @map("truck_size_category") @db.VarChar(50)
-  dimensions                   String?                       @db.VarChar(100)
-  capacity                     Int                           @default(0) @map("capacity")
-  status                       VehicleStatus                 @default(AVAILABLE)
-  availabilityVersion          Int                           @default(0) @map("availability_version")
-  odometer                     Int                           @default(0)
-  defaultMaintenanceIntervalKm Int?                          @map("default_maintenance_interval_km")
-  defaultMaintenanceBufferKm   Int?                          @map("default_maintenance_buffer_km")
-  garageId                     String?                       @map("garage_id") @db.Uuid
-  isActive                     Boolean                       @default(true) @map("is_active")
-  deletedAt                    DateTime?                     @map("deleted_at") @db.Timestamptz(6)
-  createdAt                    DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                    DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  engineType                   String?                             @map("engine_type") @db.VarChar(50)
+  truckSizeCategory            String?                             @map("truck_size_category") @db.VarChar(50)
+  dimensions                   String?                             @db.VarChar(100)
+  capacity                     Int                                 @default(0) @map("capacity")
+  status                       VehicleStatus                       @default(AVAILABLE)
+  availabilityVersion          Int                                 @default(0) @map("availability_version")
+  odometer                     Int                                 @default(0)
+  defaultMaintenanceIntervalKm Int?                                @map("default_maintenance_interval_km")
+  defaultMaintenanceBufferKm   Int?                                @map("default_maintenance_buffer_km")
+  garageId                     String?                             @map("garage_id") @db.Uuid
+  isActive                     Boolean                             @default(true) @map("is_active")
+  deletedAt                    DateTime?                           @map("deleted_at") @db.Timestamptz(6)
+  createdAt                    DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                    DateTime                            @updatedAt @map("updated_at") @db.Timestamptz(6)
   auditLogs                    VehicleAuditLog[]
   fuelFillUps                  FuelFillUp[]
   fuelAnomalies                FuelAnomaly[]
@@ -267,7 +272,7 @@ model Vehicle {
   bmsAvailabilityEvents        BmsVehicleAvailabilityEvent[]
   bmsOperationalHandoffs       BmsOperationalHandoff[]
   bmsMaintenanceHolds          BmsMaintenanceHold[]
-  garage                       Garage?                       @relation(fields: [garageId], references: [id], onDelete: Restrict)
+  garage                       Garage?                             @relation(fields: [garageId], references: [id], onDelete: Restrict)
 
   @@index([deletedAt])
   @@map("vehicles")
@@ -276,6 +281,7 @@ model Vehicle {
 model Garage {
   id        String    @id @default(uuid()) @db.Uuid
   name      String    @unique @db.VarChar(50) // Sta. Rosa, Marikina, Pulilan
+  address   String?   @db.VarChar(500)
   isActive  Boolean   @default(true) @map("is_active")
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -287,15 +293,15 @@ model Garage {
 }
 
 model OutsourcedProvider {
-  id            String   @id @default(uuid()) @db.Uuid
-  name          String   @unique @db.VarChar(150)
-  contactPerson String?  @map("contact_person") @db.VarChar(150)
-  phone         String?  @db.VarChar(50)
-  address       String?  @db.VarChar(500)
-  isActive      Boolean  @default(true) @map("is_active")
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String    @unique @db.VarChar(150)
+  contactPerson String?   @map("contact_person") @db.VarChar(150)
+  phone         String?   @db.VarChar(50)
+  address       String?   @db.VarChar(500)
+  isActive      Boolean   @default(true) @map("is_active")
   deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([deletedAt])
   @@index([isActive, name])
@@ -413,22 +419,22 @@ model VmmsRepairReferral {
 }
 
 model VrmsRetirementRequest {
-  eventId            String                        @unique @map("event_id") @db.Uuid
-  requestId          String                        @id @map("request_id") @db.Uuid
-  vehicleId          String                        @map("vehicle_id") @db.Uuid
-  repairTicketId     String                        @unique @map("repair_ticket_id") @db.Uuid
-  repairTicketNumber String                        @map("repair_ticket_number") @db.VarChar(32)
-  reason             String                        @db.Text
-  estimatedRepairCost Decimal?                     @map("estimated_repair_cost") @db.Decimal(14, 2)
-  occurredAt         DateTime                      @map("occurred_at") @db.Timestamptz(6)
-  status             VrmsRetirementRequestStatus   @default(PENDING)
-  decisionReason     String?                       @map("decision_reason") @db.Text
-  decidedById        String?                       @map("decided_by_id") @db.Uuid
-  decidedAt          DateTime?                     @map("decided_at") @db.Timestamptz(6)
-  createdAt          DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
-  vehicle            Vehicle                       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  repairState        VrmsRepairIntegrationState    @relation(fields: [repairTicketId], references: [repairTicketId], onDelete: Restrict)
-  decisionOutbox     VrmsRetirementDecisionOutbox?
+  eventId             String                        @unique @map("event_id") @db.Uuid
+  requestId           String                        @id @map("request_id") @db.Uuid
+  vehicleId           String                        @map("vehicle_id") @db.Uuid
+  repairTicketId      String                        @unique @map("repair_ticket_id") @db.Uuid
+  repairTicketNumber  String                        @map("repair_ticket_number") @db.VarChar(32)
+  reason              String                        @db.Text
+  estimatedRepairCost Decimal?                      @map("estimated_repair_cost") @db.Decimal(14, 2)
+  occurredAt          DateTime                      @map("occurred_at") @db.Timestamptz(6)
+  status              VrmsRetirementRequestStatus   @default(PENDING)
+  decisionReason      String?                       @map("decision_reason") @db.Text
+  decidedById         String?                       @map("decided_by_id") @db.Uuid
+  decidedAt           DateTime?                     @map("decided_at") @db.Timestamptz(6)
+  createdAt           DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  vehicle             Vehicle                       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  repairState         VrmsRepairIntegrationState    @relation(fields: [repairTicketId], references: [repairTicketId], onDelete: Restrict)
+  decisionOutbox      VrmsRetirementDecisionOutbox?
 
   @@index([status, occurredAt, requestId])
   @@index([vehicleId, status])
@@ -565,22 +571,22 @@ model BmsOperationalHandoff {
 }
 
 model BmsMaintenanceHold {
-  id            String   @id @default(uuid()) @db.Uuid
-  holdRequestId String   @unique @map("hold_request_id") @db.Uuid
-  holdId        String?  @unique @map("hold_id") @db.Uuid
-  scheduleId    String   @map("schedule_id") @db.Uuid
-  vehicleId     String   @map("vehicle_id") @db.Uuid
-  startDate     DateTime @map("start_date") @db.Date
-  endDate       DateTime @map("end_date") @db.Date
-  status        String   @default("REQUESTED") @db.VarChar(24)
-  conflicts     Json     @default("[]") @db.JsonB
-  conflictHash  String?  @map("conflict_hash") @db.Char(64)
-  lastErrorCode String?  @map("last_error_code") @db.VarChar(80)
-  confirmedAt   DateTime? @map("confirmed_at") @db.Timestamptz(6)
-  releasedAt    DateTime? @map("released_at") @db.Timestamptz(6)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  vehicle       Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  id            String                @id @default(uuid()) @db.Uuid
+  holdRequestId String                @unique @map("hold_request_id") @db.Uuid
+  holdId        String?               @unique @map("hold_id") @db.Uuid
+  scheduleId    String                @map("schedule_id") @db.Uuid
+  vehicleId     String                @map("vehicle_id") @db.Uuid
+  startDate     DateTime              @map("start_date") @db.Date
+  endDate       DateTime              @map("end_date") @db.Date
+  status        String                @default("REQUESTED") @db.VarChar(24)
+  conflicts     Json                  @default("[]") @db.JsonB
+  conflictHash  String?               @map("conflict_hash") @db.Char(64)
+  lastErrorCode String?               @map("last_error_code") @db.VarChar(80)
+  confirmedAt   DateTime?             @map("confirmed_at") @db.Timestamptz(6)
+  releasedAt    DateTime?             @map("released_at") @db.Timestamptz(6)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  vehicle       Vehicle               @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   events        BmsMaintenanceEvent[]
 
   @@index([scheduleId, createdAt])
@@ -589,20 +595,20 @@ model BmsMaintenanceHold {
 }
 
 model BmsMaintenanceEvent {
-  id            String   @id @default(uuid()) @db.Uuid
-  eventId       String   @unique @map("event_id") @db.Uuid
-  scheduleId    String   @map("schedule_id") @db.Uuid
-  holdId        String?  @map("hold_id") @db.Uuid
-  eventVersion  Int      @map("event_version")
-  eventType     String   @map("event_type") @db.VarChar(24)
-  payload       Json     @db.JsonB
-  status        String   @default("PENDING") @db.VarChar(24)
-  attempts      Int      @default(0)
-  nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
-  lastAttemptAt DateTime? @map("last_attempt_at") @db.Timestamptz(6)
-  lastErrorCode String?  @map("last_error_code") @db.VarChar(80)
-  sentAt        DateTime? @map("sent_at") @db.Timestamptz(6)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id            String              @id @default(uuid()) @db.Uuid
+  eventId       String              @unique @map("event_id") @db.Uuid
+  scheduleId    String              @map("schedule_id") @db.Uuid
+  holdId        String?             @map("hold_id") @db.Uuid
+  eventVersion  Int                 @map("event_version")
+  eventType     String              @map("event_type") @db.VarChar(24)
+  payload       Json                @db.JsonB
+  status        String              @default("PENDING") @db.VarChar(24)
+  attempts      Int                 @default(0)
+  nextAttemptAt DateTime            @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastAttemptAt DateTime?           @map("last_attempt_at") @db.Timestamptz(6)
+  lastErrorCode String?             @map("last_error_code") @db.VarChar(80)
+  sentAt        DateTime?           @map("sent_at") @db.Timestamptz(6)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   hold          BmsMaintenanceHold? @relation(fields: [holdId], references: [id], onDelete: SetNull)
 
   @@unique([scheduleId, eventVersion])
@@ -832,6 +838,10 @@ model ChecklistItem {
   expectedResult      String?   @map("expected_result") @db.Text
   requiresNote        Boolean   @default(false) @map("requires_note")
   requiresPhoto       Boolean   @default(false) @map("requires_photo")
+  measurementLabel    String?   @map("measurement_label") @db.VarChar(100)
+  measurementUnit     String?   @map("measurement_unit") @db.VarChar(30)
+  measurementMinimum  Decimal?  @map("measurement_minimum") @db.Decimal(12, 4)
+  measurementMaximum  Decimal?  @map("measurement_maximum") @db.Decimal(12, 4)
   order               Int       @default(0)
   deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(6)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -879,8 +889,8 @@ model MaintenanceSchedule {
   laborCost                  Decimal?                  @map("labor_cost") @db.Decimal(10, 2)
   totalCost                  Decimal?                  @map("total_cost") @db.Decimal(10, 2)
   deletedAt                  DateTime?                 @map("deleted_at") @db.Timestamptz(6)
-  bmsFeedVersion              Int                       @default(1) @map("bms_feed_version")
-  startedAt                   DateTime?                 @map("started_at") @db.Timestamptz(6)
+  bmsFeedVersion             Int                       @default(1) @map("bms_feed_version")
+  startedAt                  DateTime?                 @map("started_at") @db.Timestamptz(6)
   completedAt                DateTime?                 @map("completed_at") @db.Timestamptz(6)
   createdAt                  DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                  DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -906,22 +916,24 @@ model MaintenanceSchedule {
 }
 
 model MaintenanceCostingSetting {
-  id             String   @id @default("default") @db.VarChar(40)
-  threshold      Decimal? @db.Decimal(12, 2)
-  updatedById    String?  @map("updated_by_id") @db.Uuid
-  updatedByEmail String?  @map("updated_by_email") @db.VarChar(255)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String                           @id @default("default") @db.VarChar(40)
+  threshold      Decimal?                         @db.Decimal(12, 2)
+  thresholdPeriod MaintenanceCostThresholdPeriod  @default(MONTHLY) @map("threshold_period")
+  updatedById    String?                          @map("updated_by_id") @db.Uuid
+  updatedByEmail String?                          @map("updated_by_email") @db.VarChar(255)
+  updatedAt      DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("maintenance_costing_settings")
 }
 
 model MaintenanceCostingVehicleThreshold {
-  vehicleId      String   @id @map("vehicle_id") @db.Uuid
-  threshold      Decimal  @db.Decimal(12, 2)
-  updatedById    String?  @map("updated_by_id") @db.Uuid
-  updatedByEmail String?  @map("updated_by_email") @db.VarChar(255)
-  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  vehicle        Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  vehicleId      String                          @id @map("vehicle_id") @db.Uuid
+  threshold      Decimal                         @db.Decimal(12, 2)
+  thresholdPeriod MaintenanceCostThresholdPeriod @default(MONTHLY) @map("threshold_period")
+  updatedById    String?                         @map("updated_by_id") @db.Uuid
+  updatedByEmail String?                         @map("updated_by_email") @db.VarChar(255)
+  updatedAt      DateTime                        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  vehicle        Vehicle                         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
 
   @@map("maintenance_costing_vehicle_thresholds")
 }
@@ -932,6 +944,8 @@ model MaintenanceCostingThresholdAudit {
   actorEmail        String   @map("actor_email") @db.VarChar(255)
   previousThreshold Decimal? @map("previous_threshold") @db.Decimal(12, 2)
   newThreshold      Decimal  @map("new_threshold") @db.Decimal(12, 2)
+  previousThresholdPeriod MaintenanceCostThresholdPeriod? @map("previous_threshold_period")
+  newThresholdPeriod      MaintenanceCostThresholdPeriod? @map("new_threshold_period")
   changedAt         DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
 
   @@index([changedAt])
@@ -948,6 +962,8 @@ model MaintenanceCostingVehicleThresholdAudit {
   actorEmail        String   @map("actor_email") @db.VarChar(255)
   previousThreshold Decimal? @map("previous_threshold") @db.Decimal(12, 2)
   newThreshold      Decimal? @map("new_threshold") @db.Decimal(12, 2)
+  previousThresholdPeriod MaintenanceCostThresholdPeriod? @map("previous_threshold_period")
+  newThresholdPeriod      MaintenanceCostThresholdPeriod? @map("new_threshold_period")
   changedAt         DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
 
   @@index([changedAt])
@@ -1112,16 +1128,16 @@ model MaintenanceLogEditAudit {
 }
 
 model MaintenanceNotification {
-  id         String              @id @default(uuid()) @db.Uuid
-  userId     String              @map("user_id") @db.Uuid
-  scheduleId String              @map("schedule_id") @db.Uuid
-  kind       String              @db.VarChar(20)
-  message    String              @db.Text
-  createdAt  DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  readAt     DateTime?           @map("read_at") @db.Timestamptz(6)
-  channelsQueuedAt DateTime?     @map("channels_queued_at") @db.Timestamptz(6)
-  schedule   MaintenanceSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
-  deliveries NotificationDelivery[]
+  id               String                 @id @default(uuid()) @db.Uuid
+  userId           String                 @map("user_id") @db.Uuid
+  scheduleId       String                 @map("schedule_id") @db.Uuid
+  kind             String                 @db.VarChar(20)
+  message          String                 @db.Text
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  readAt           DateTime?              @map("read_at") @db.Timestamptz(6)
+  channelsQueuedAt DateTime?              @map("channels_queued_at") @db.Timestamptz(6)
+  schedule         MaintenanceSchedule    @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  deliveries       NotificationDelivery[]
 
   @@unique([userId, scheduleId, kind])
   @@index([userId, createdAt])

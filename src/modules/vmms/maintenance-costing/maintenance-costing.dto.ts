@@ -1,4 +1,5 @@
 import { Type } from 'class-transformer';
+import { MaintenanceCostThresholdPeriod } from '@prisma/client';
 import {
   IsNumber,
   IsIn,
@@ -18,6 +19,10 @@ export class UpdateMaintenanceCostingThresholdDto {
   @Min(0.01)
   @Max(9999999999.99)
   threshold!: number;
+
+  @IsOptional()
+  @IsIn(['MONTHLY', 'ANNUAL'])
+  period?: MaintenanceCostThresholdPeriod;
 }
 
 export class AuditMaintenanceCostingPdfExportDto {

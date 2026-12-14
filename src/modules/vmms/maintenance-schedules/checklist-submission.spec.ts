@@ -322,6 +322,25 @@ describe('inspection return workflow', () => {
     }
   });
 
+  it('allows a failed item to follow the normal return flow', () => {
+    const result = applyWorkOrderWorkflow(
+      reviewSchedule,
+      {
+        inspectionItems: [
+          { ...checked[0], status: 'fail', note: 'Needs another check.' },
+          { ...checked[1], status: 'notChecked' },
+        ],
+        inspectorRemarks: 'Finish the unchecked item before review.',
+      },
+      'RETURN',
+      chief,
+      assigned,
+    );
+
+    expect(result.progress.workflowStatus).toBe('Returned');
+    expect(result.progress.mechanicReturnedItemIds).toEqual(['brakes']);
+  });
+
   it('does not allow approval when any item is Not Checked', () => {
     expect(() =>
       applyWorkOrderWorkflow(
@@ -483,6 +502,10 @@ describe('submission through MaintenanceSchedulesService', () => {
         text: true,
         requiresNote: true,
         requiresPhoto: true,
+        measurementLabel: true,
+        measurementUnit: true,
+        measurementMinimum: true,
+        measurementMaximum: true,
       },
       orderBy: { order: 'asc' },
     });

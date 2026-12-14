@@ -32,6 +32,10 @@ export type AssignedChecklistItem = {
   text: string;
   requiresNote?: boolean;
   requiresPhoto?: boolean;
+  measurementLabel?: string | null;
+  measurementUnit?: string | null;
+  measurementMinimum?: number | null;
+  measurementMaximum?: number | null;
 };
 
 function validateChecklistSubmission(
@@ -96,6 +100,18 @@ function validateChecklistSubmission(
       const part = isRecord(partValue) ? partValue : {};
       if (!Array.isArray(part.attachments) || !part.attachments.length)
         problems.push(`${requiredItem.text}: upload the required photo.`);
+    }
+    if (requiredItem.measurementLabel) {
+      const value = Number(entry.measurementValue);
+      if (
+        entry.measurementValue == null ||
+        entry.measurementValue === '' ||
+        !Number.isFinite(value)
+      ) {
+        problems.push(
+          `${requiredItem.text}: enter a valid ${requiredItem.measurementLabel} (${requiredItem.measurementUnit}).`,
+        );
+      }
     }
     return problems;
   });
@@ -269,6 +285,25 @@ export function applyWorkOrderWorkflow(
         throw new BadRequestException(
           'Every inspection item must pass before completion.',
         );
+      const executionById = new Map(
+        records(prior.executionItems).map((item) => [String(item.id), item]),
+      );
+      const outOfRangeItems = (assignedItems ?? []).filter((item) => {
+        if (!item.measurementLabel) return false;
+        const executionItem = executionById.get(item.id);
+        const value = Number(executionItem?.measurementValue);
+        if (!Number.isFinite(value)) return true;
+        return (
+          (item.measurementMinimum != null &&
+            value < item.measurementMinimum) ||
+          (item.measurementMaximum != null && value > item.measurementMaximum)
+        );
+      });
+      if (intent === 'APPROVE' && outOfRangeItems.length) {
+        throw new BadRequestException(
+          `Measured values outside the approved range cannot pass inspection:\n${outOfRangeItems.map((item) => `- ${item.text}`).join('\n')}`,
+        );
+      }
       if (intent === 'APPROVE') {
         const execution = records(prior.executionItems);
         const returnedItemIds = new Set(

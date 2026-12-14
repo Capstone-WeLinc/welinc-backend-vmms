@@ -1,0 +1,2 @@
+ALTER TABLE "garages"
+ADD COLUMN "address" VARCHAR(500);

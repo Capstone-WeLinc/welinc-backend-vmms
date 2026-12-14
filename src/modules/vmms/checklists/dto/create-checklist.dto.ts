@@ -5,6 +5,7 @@ import {
   ValidateNested,
   IsOptional,
   IsBoolean,
+  IsNumber,
   MaxLength,
   Matches,
 } from 'class-validator';
@@ -30,6 +31,22 @@ export class CreateChecklistItemDto {
   @IsBoolean()
   @IsOptional()
   requiresPhoto?: boolean;
+
+  @IsString()
+  @IsOptional()
+  measurementLabel?: string;
+
+  @IsString()
+  @IsOptional()
+  measurementUnit?: string;
+
+  @IsNumber()
+  @IsOptional()
+  measurementMinimum?: number;
+
+  @IsNumber()
+  @IsOptional()
+  measurementMaximum?: number;
 }
 
 export class CreateChecklistDto {

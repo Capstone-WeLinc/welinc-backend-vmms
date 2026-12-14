@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
 import { CreateChecklistDto, UpdateChecklistDto } from './dto';
@@ -10,6 +14,10 @@ type ChecklistItemInput = {
   expectedResult?: string | null;
   requiresNote?: boolean;
   requiresPhoto?: boolean;
+  measurementLabel?: string | null;
+  measurementUnit?: string | null;
+  measurementMinimum?: number | null;
+  measurementMaximum?: number | null;
 };
 type ChecklistDb = Prisma.TransactionClient | PrismaService;
 
@@ -28,8 +36,47 @@ export class ChecklistsService {
       expectedResult: item.expectedResult?.trim() || null,
       requiresNote: item.requiresNote ?? false,
       requiresPhoto: item.requiresPhoto ?? false,
+      measurementLabel: item.measurementLabel?.trim() || null,
+      measurementUnit: item.measurementUnit?.trim() || null,
+      measurementMinimum: item.measurementMinimum ?? null,
+      measurementMaximum: item.measurementMaximum ?? null,
       order: index,
     }));
+  }
+
+  private validateItems(items: ChecklistItemInput[]) {
+    for (const [index, item] of items.entries()) {
+      const label = item.text.trim() || `Checklist item ${index + 1}`;
+      const hasMeasurement = Boolean(
+        item.measurementLabel?.trim() ||
+        item.measurementUnit?.trim() ||
+        item.measurementMinimum != null ||
+        item.measurementMaximum != null,
+      );
+      if (!hasMeasurement) continue;
+      if (
+        !item.measurementLabel?.trim() ||
+        !item.measurementUnit?.trim() ||
+        (item.measurementMinimum == null && item.measurementMaximum == null)
+      ) {
+        throw new BadRequestException(
+          `${label}: measurement label, unit, and at least one limit are required.`,
+        );
+      }
+      if (
+        (item.measurementMinimum != null &&
+          !Number.isFinite(Number(item.measurementMinimum))) ||
+        (item.measurementMaximum != null &&
+          !Number.isFinite(Number(item.measurementMaximum))) ||
+        (item.measurementMinimum != null &&
+          item.measurementMaximum != null &&
+          Number(item.measurementMinimum) > Number(item.measurementMaximum))
+      ) {
+        throw new BadRequestException(
+          `${label}: enter valid measurement limits with the minimum at or below the maximum.`,
+        );
+      }
+    }
   }
 
   /** Publish immutable checklist content; the prior revision stays attached to existing work orders. */
@@ -39,6 +86,7 @@ export class ChecklistsService {
     items: ChecklistItemInput[],
   ) {
     const normalizedType = type.trim();
+    this.validateItems(items);
     const current = await db.checklistTemplate.findFirst({
       where: { type: normalizedType, isActive: true, deletedAt: null },
       include: templateInclude,
@@ -51,6 +99,10 @@ export class ChecklistsService {
         expectedResult,
         requiresNote,
         requiresPhoto,
+        measurementLabel,
+        measurementUnit,
+        measurementMinimum,
+        measurementMaximum,
         order,
       }) => ({
         text,
@@ -58,6 +110,12 @@ export class ChecklistsService {
         expectedResult: expectedResult ?? null,
         requiresNote,
         requiresPhoto,
+        measurementLabel: measurementLabel ?? null,
+        measurementUnit: measurementUnit ?? null,
+        measurementMinimum:
+          measurementMinimum == null ? null : Number(measurementMinimum),
+        measurementMaximum:
+          measurementMaximum == null ? null : Number(measurementMaximum),
         order,
       }),
     );
@@ -168,12 +226,22 @@ export class ChecklistsService {
           expectedResult,
           requiresNote,
           requiresPhoto,
+          measurementLabel,
+          measurementUnit,
+          measurementMinimum,
+          measurementMaximum,
         }) => ({
           text,
           instruction: instruction ?? undefined,
           expectedResult: expectedResult ?? undefined,
           requiresNote,
           requiresPhoto,
+          measurementLabel: measurementLabel ?? undefined,
+          measurementUnit: measurementUnit ?? undefined,
+          measurementMinimum:
+            measurementMinimum == null ? undefined : Number(measurementMinimum),
+          measurementMaximum:
+            measurementMaximum == null ? undefined : Number(measurementMaximum),
         }),
       );
     return this.prisma.$transaction(async (tx) => {
@@ -193,26 +261,11 @@ export class ChecklistsService {
       if (!current)
         throw new NotFoundException('Checklist template not found.');
       if (!dto.type || dto.type.trim() === type.trim()) return current;
-      return this.update(current.id, {
-        type: dto.type,
-        items: current.items.map(
-          ({
-            text,
-            instruction,
-            expectedResult,
-            requiresNote,
-            requiresPhoto,
-          }) => ({
-            text,
-            instruction: instruction ?? undefined,
-            expectedResult: expectedResult ?? undefined,
-            requiresNote,
-            requiresPhoto,
-          }),
-        ),
-      });
+      return this.update(current.id, { type: dto.type });
     }
     if (current) return this.update(current.id, dto);
+    if (!dto.items)
+      throw new NotFoundException('Checklist template not found.');
     return this.prisma.$transaction((tx) =>
       this.publish(tx, dto.type ?? type, dto.items!),
     );
@@ -235,9 +288,10 @@ export class ChecklistsService {
     return template ? this.remove(template.id) : null;
   }
 
-  async upsertMany(templates: Record<string, ChecklistItemInput[]>) {
+  async upsertMany(payload: unknown) {
+    const templates = this.normalizeSyncPayload(payload);
     return this.prisma.$transaction(async (tx) => {
-      const activeTypes = Object.keys(templates).map((type) => type.trim());
+      const activeTypes = templates.map((template) => template.type.trim());
       const current = await tx.checklistTemplate.findMany({
         where: { isActive: true, deletedAt: null },
       });
@@ -250,11 +304,57 @@ export class ChecklistsService {
         }
       }
       const result: Record<string, unknown> = {};
-      for (const [type, items] of Object.entries(templates)) {
-        const template = await this.publish(tx, type, items);
+      for (const input of templates) {
+        const template = await this.publish(tx, input.type, input.items);
         result[template.type] = template.items;
       }
       return result;
+    });
+  }
+
+  private normalizeSyncPayload(payload: unknown): CreateChecklistDto[] {
+    if (Array.isArray(payload)) {
+      return payload.map((entry: unknown) => {
+        if (
+          !entry ||
+          typeof entry !== 'object' ||
+          typeof (entry as Record<string, unknown>).type !== 'string' ||
+          !Array.isArray((entry as Record<string, unknown>).items)
+        ) {
+          throw new BadRequestException(
+            'Each checklist sync entry must include a type and items array.',
+          );
+        }
+        return entry as unknown as CreateChecklistDto;
+      });
+    }
+    if (!payload || typeof payload !== 'object') {
+      throw new BadRequestException(
+        'Checklist sync payload must be a checklist map or an array.',
+      );
+    }
+    const record = payload as Record<string, unknown>;
+    if (typeof record.type === 'string' && Array.isArray(record.items)) {
+      return [record as unknown as CreateChecklistDto];
+    }
+    return Object.entries(record).map(([type, value]) => {
+      if (Array.isArray(value)) {
+        const items: unknown[] = value;
+        return { type, items } as unknown as CreateChecklistDto;
+      }
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        !Array.isArray((value as Record<string, unknown>).items)
+      ) {
+        throw new BadRequestException(
+          `Checklist sync entry ${type} must contain an items array.`,
+        );
+      }
+      return {
+        type,
+        ...(value as Record<string, unknown>),
+      } as unknown as CreateChecklistDto;
     });
   }
 }

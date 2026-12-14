@@ -4,7 +4,8 @@ import {
 } from 'class-validator';
 
 const numericMeasurementPattern = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
-const feetAndInchesPattern = /^(\d+(?:\.\d+)?)\s*['′]\s*(\d+(?:\.\d+)?)\s*(?:"|″)?$/;
+const feetAndInchesPattern =
+  /^(\d+(?:\.\d+)?)\s*['′]\s*(\d+(?:\.\d+)?)\s*(?:"|″)?$/;
 const explicitUnitPattern = /^(ft|feet|m|cm|in|inch|inches)$/i;
 
 function normalizeUnit(unit: string): string {
@@ -33,7 +34,9 @@ function parseMeasurement(
     };
   }
 
-  const explicitUnitMatch = normalizedValue.match(/\s+(ft|feet|m|cm|in|inch|inches)$/i);
+  const explicitUnitMatch = normalizedValue.match(
+    /\s+(ft|feet|m|cm|in|inch|inches)$/i,
+  );
   const number = explicitUnitMatch
     ? normalizedValue.slice(0, explicitUnitMatch.index).trim()
     : normalizedValue;
@@ -43,7 +46,8 @@ function parseMeasurement(
   return {
     unit: normalizeUnit(unit),
     valid:
-      (!inheritedUnit || normalizeUnit(inheritedUnit) === normalizeUnit(unit)) &&
+      (!inheritedUnit ||
+        normalizeUnit(inheritedUnit) === normalizeUnit(unit)) &&
       numericMeasurementPattern.test(number) &&
       Number(number) > 0,
   };
@@ -51,20 +55,29 @@ function parseMeasurement(
 
 /** Validates three positive L x W x H measurements with explicit consistent units. */
 export function isValidVehicleDimensions(value: string): boolean {
-  const dimensions = value.trim().replace(/\.$/, '').split(/[x×]/i).map((part) => part.trim());
+  const dimensions = value
+    .trim()
+    .replace(/\.$/, '')
+    .split(/[x×]/i)
+    .map((part) => part.trim());
   if (dimensions.length !== 3) return false;
 
-  const lastUnit = dimensions[2].match(/\s+(ft|feet|m|cm|in|inch|inches)$/i)?.[1];
-  const measurements = dimensions.map((dimension) => parseMeasurement(dimension, lastUnit));
-  if (measurements.some((measurement) => !measurement || !measurement.valid)) return false;
+  const lastUnit = dimensions[2].match(
+    /\s+(ft|feet|m|cm|in|inch|inches)$/i,
+  )?.[1];
+  const measurements = dimensions.map((dimension) =>
+    parseMeasurement(dimension, lastUnit),
+  );
+  if (measurements.some((measurement) => !measurement || !measurement.valid))
+    return false;
 
-  return measurements.every((measurement) => measurement?.unit === measurements[0]?.unit);
+  return measurements.every(
+    (measurement) => measurement?.unit === measurements[0]?.unit,
+  );
 }
 
 @ValidatorConstraint({ name: 'isVehicleDimensions', async: false })
-export class IsVehicleDimensionsConstraint
-  implements ValidatorConstraintInterface
-{
+export class IsVehicleDimensionsConstraint implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     return typeof value === 'string' && isValidVehicleDimensions(value);
   }

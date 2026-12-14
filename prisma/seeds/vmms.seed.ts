@@ -262,10 +262,60 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     },
   ];
 
+  // These are illustrative demo limits, not vehicle-manufacturer or legal
+  // specifications. Operations should confirm truck-specific limits before
+  // using a checklist operationally.
+  const checklistControlsFor = (text: string) => {
+    if (text === 'Check brake pad thickness') {
+      return {
+        measurementLabel: 'Brake pad lining thickness',
+        measurementUnit: 'mm',
+        measurementMinimum: 3,
+        measurementMaximum: null,
+      };
+    }
+    if (text === 'Inspect tire tread depth') {
+      return {
+        measurementLabel: 'Tire tread depth',
+        measurementUnit: 'mm',
+        measurementMinimum: 3,
+        measurementMaximum: null,
+      };
+    }
+    return {
+      measurementLabel: null,
+      measurementUnit: null,
+      measurementMinimum: null,
+      measurementMaximum: null,
+    };
+  };
+
+  const seededChecklistItem = (text: string, order: number) => {
+    const controls = checklistControlsFor(text);
+    return {
+      text,
+      order,
+      instruction: `Follow the fleet maintenance procedure for: ${text.toLowerCase()}.`,
+      expectedResult: controls.measurementLabel
+        ? 'Record the measurement and compare it with the configured service range.'
+        : 'Confirm the item is serviceable and record any exception.',
+      requiresNote: /record|pressure|thickness|condition|fault code|timing/i.test(text),
+      requiresPhoto: /inspect|leak|wear|damage|rotor|line|hose|panel/i.test(text),
+      ...controls,
+    };
+  };
+
   const seededTemplates: any[] = [];
   const seededChecklistItemsByType = new Map<
     string,
-    { id: string; text: string }[]
+    {
+      id: string;
+      text: string;
+      measurementLabel: string | null;
+      measurementUnit: string | null;
+      measurementMinimum: Prisma.Decimal | null;
+      measurementMaximum: Prisma.Decimal | null;
+    }[]
   >();
   for (const templateData of checklistTemplatesData) {
     let t = await prisma.checklistTemplate.findFirst({
@@ -283,26 +333,39 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
 
     const existingItems = await prisma.checklistItem.findMany({
       where: { checklistTemplateId: t.id, deletedAt: null },
-      select: { id: true, text: true, instruction: true, expectedResult: true, requiresNote: true, requiresPhoto: true, order: true },
+      select: {
+        id: true,
+        text: true,
+        instruction: true,
+        expectedResult: true,
+        requiresNote: true,
+        requiresPhoto: true,
+        measurementLabel: true,
+        measurementUnit: true,
+        measurementMinimum: true,
+        measurementMaximum: true,
+        order: true,
+      },
     });
     const existingTexts = new Set(existingItems.map((item) => item.text));
     const missingItems = templateData.items.filter(
       (text) => !existingTexts.has(text),
     );
     const needsGuidance = existingItems.some((item) => !item.instruction || !item.expectedResult);
-    const seededItem = (text: string, order: number) => ({
-      text,
-      order,
-      instruction: `Follow the manufacturer's service procedure for: ${text.toLowerCase()}.`,
-      expectedResult: 'Work is within specification; record any fault, measurement, or exception.',
-      requiresNote: /record|pressure|thickness|condition|fault code|timing/i.test(text),
-      requiresPhoto: /inspect|leak|wear|damage|rotor|line|hose|panel/i.test(text),
+    const needsMeasurementControls = existingItems.some((item) => {
+      const controls = checklistControlsFor(item.text);
+      return (
+        (controls.measurementLabel &&
+          (!item.measurementLabel ||
+            !item.measurementUnit ||
+            (item.measurementMinimum == null && item.measurementMaximum == null)))
+      );
     });
-    if (missingItems.length || needsGuidance) {
+    if (missingItems.length || needsGuidance || needsMeasurementControls) {
       if (createdNewTemplate) {
         await prisma.checklistItem.createMany({
           data: templateData.items.map((text, index) => ({
-            ...seededItem(text, index), checklistTemplateId: t!.id,
+            ...seededChecklistItem(text, index), checklistTemplateId: t!.id,
           })),
           skipDuplicates: true,
         });
@@ -319,11 +382,23 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
             activeType: templateData.type,
             items: {
               create: [
-                ...existingItems.map((item) => item.instruction && item.expectedResult ? {
-                  text: item.text, order: item.order, instruction: item.instruction,
-                  expectedResult: item.expectedResult, requiresNote: item.requiresNote, requiresPhoto: item.requiresPhoto,
-                } : seededItem(item.text, item.order)),
-                ...missingItems.map((text) => seededItem(text, templateData.items.indexOf(text))),
+                ...existingItems.map((item) => {
+                  const defaults = seededChecklistItem(item.text, item.order);
+                  return {
+                    ...defaults,
+                    instruction: item.instruction || defaults.instruction,
+                    expectedResult: item.expectedResult || defaults.expectedResult,
+                    requiresNote: item.requiresNote,
+                    requiresPhoto: item.requiresPhoto,
+                    measurementLabel: item.measurementLabel ?? defaults.measurementLabel,
+                    measurementUnit: item.measurementUnit ?? defaults.measurementUnit,
+                    measurementMinimum: item.measurementMinimum ?? defaults.measurementMinimum,
+                    measurementMaximum: item.measurementMaximum ?? defaults.measurementMaximum,
+                  };
+                }),
+                ...missingItems.map((text) =>
+                  seededChecklistItem(text, templateData.items.indexOf(text)),
+                ),
               ],
             },
           },
@@ -337,7 +412,14 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
 
     const persistedItems = await prisma.checklistItem.findMany({
       where: { checklistTemplateId: t.id, deletedAt: null },
-      select: { id: true, text: true },
+      select: {
+        id: true,
+        text: true,
+        measurementLabel: true,
+        measurementUnit: true,
+        measurementMinimum: true,
+        measurementMaximum: true,
+      },
       orderBy: { order: 'asc' },
     });
     const persistedItemsByText = new Map(
@@ -1677,6 +1759,12 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
               partsCost: part.materialCost,
               quantity: part.quantity,
             }
+          : {}),
+        ...(completed && item.text === 'Check brake pad thickness'
+          ? { measurementValue: part ? 10 : 7.2 }
+          : {}),
+        ...(completed && item.text === 'Inspect tire tread depth'
+          ? { measurementValue: 5.4 }
           : {}),
       };
     });

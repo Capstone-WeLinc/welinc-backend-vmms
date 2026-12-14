@@ -7,7 +7,7 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import { MaintenanceStatus, VehicleStatus } from '@prisma/client';
+import { MaintenanceStatus, Prisma, VehicleStatus } from '@prisma/client';
 import type { Response } from 'express';
 import { PrismaService } from '../../../shared/prisma.service';
 import { ServiceRoute } from '../../../auth/verify/guards';
@@ -26,17 +26,45 @@ function dateOnly(value: Date | null) {
   return value?.toISOString().slice(0, 10) ?? null;
 }
 
+const fleetVehicleSelect = {
+  id: true,
+  plateNumber: true,
+  make: true,
+  model: true,
+  year: true,
+  truckSizeCategory: true,
+  dimensions: true,
+  capacity: true,
+  odometer: true,
+  status: true,
+  availabilityVersion: true,
+  garageId: true,
+  updatedAt: true,
+} satisfies Prisma.VehicleSelect;
+
+type FleetVehicleRow = Prisma.VehicleGetPayload<{
+  select: typeof fleetVehicleSelect;
+}>;
+
+type FleetMaintenanceDetails = {
+  expectedBackAt: string | null;
+  statusReason: string | null;
+  statusSince: string | null;
+  statusRemarks: string | null;
+};
+
 @Controller('fleet')
 export class FleetController {
   constructor(private readonly prisma: PrismaService) {}
 
   private async maintenanceDetails(
-    vehicles: Array<{ plateNumber: string; status: VehicleStatus }>,
-  ) {
+    vehicles: FleetVehicleRow[],
+  ): Promise<Map<string, FleetMaintenanceDetails>> {
     const maintenanceVehicles = vehicles.filter(
       (vehicle) => vehicle.status === VehicleStatus.UNDER_MAINTENANCE,
     );
-    if (!maintenanceVehicles.length) return new Map();
+    if (!maintenanceVehicles.length)
+      return new Map<string, FleetMaintenanceDetails>();
 
     const schedules = await this.prisma.maintenanceSchedule.findMany({
       where: {
@@ -116,15 +144,7 @@ export class FleetController {
       }
       details.set(schedule.vehicleId, current);
     }
-    const maintenanceDetails = new Map<
-      string,
-      {
-        expectedBackAt: string | null;
-        statusReason: string | null;
-        statusSince: string | null;
-        statusRemarks: string | null;
-      }
-    >();
+    const maintenanceDetails = new Map<string, FleetMaintenanceDetails>();
     for (const vehicle of maintenanceVehicles) {
       const detail = details.get(vehicle.plateNumber);
       maintenanceDetails.set(vehicle.plateNumber, {
@@ -153,21 +173,7 @@ export class FleetController {
         ...(garageId ? { garageId } : {}),
       },
       orderBy: { plateNumber: 'asc' },
-      select: {
-        id: true,
-        plateNumber: true,
-        make: true,
-        model: true,
-        year: true,
-        truckSizeCategory: true,
-        dimensions: true,
-        capacity: true,
-        odometer: true,
-        status: true,
-        availabilityVersion: true,
-        garageId: true,
-        updatedAt: true,
-      },
+      select: fleetVehicleSelect,
     });
     const maintenanceDetails = await this.maintenanceDetails(rows);
     return {
@@ -193,21 +199,7 @@ export class FleetController {
     response.setHeader('Cache-Control', 'no-store');
     const vehicle = await this.prisma.vehicle.findFirst({
       where: { id, isActive: true, deletedAt: null },
-      select: {
-        id: true,
-        plateNumber: true,
-        make: true,
-        model: true,
-        year: true,
-        truckSizeCategory: true,
-        dimensions: true,
-        capacity: true,
-        odometer: true,
-        status: true,
-        availabilityVersion: true,
-        garageId: true,
-        updatedAt: true,
-      },
+      select: fleetVehicleSelect,
     });
     if (!vehicle)
       throw new NotFoundException({
@@ -234,7 +226,7 @@ export class FleetController {
     const garages = await this.prisma.garage.findMany({
       where: { isActive: true, deletedAt: null },
       orderBy: { name: 'asc' },
-      select: { id: true, name: true },
+      select: { id: true, name: true, address: true },
     });
     return { garages };
   }

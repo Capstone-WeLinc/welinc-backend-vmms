@@ -121,7 +121,11 @@ export class MaintenanceCostingController {
     @Body() body: UpdateMaintenanceCostingThresholdDto,
     @Req() req: { user: MaintenanceCostingActor },
   ) {
-    return this.costingService.updateThreshold(body.threshold, req.user);
+    return this.costingService.updateThreshold(
+      body.threshold,
+      req.user,
+      body.period,
+    );
   }
 
   @Patch('thresholds/:vehicleId')
@@ -135,6 +139,7 @@ export class MaintenanceCostingController {
       vehicleId,
       body.threshold,
       req.user,
+      body.period,
     );
   }
 

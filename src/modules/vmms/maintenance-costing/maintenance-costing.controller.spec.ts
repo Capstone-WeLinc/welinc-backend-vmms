@@ -131,15 +131,16 @@ describe('MaintenanceCostingController role access', () => {
     expect(service.exportXlsx).not.toHaveBeenCalled();
   });
 
-  it('allows only Admin to configure a positive threshold', async () => {
+  it('allows only Admin to configure a positive threshold and forwards its cadence', async () => {
     await request(app.getHttpServer())
       .patch('/maintenance-costing/threshold')
       .set('Authorization', `Bearer ${token([vmmsRole(UserRole.ADMIN)])}`)
-      .send({ threshold: 50000 })
+      .send({ threshold: 50000, period: 'ANNUAL' })
       .expect(200);
     expect(service.updateThreshold).toHaveBeenCalledWith(
       50000,
       expect.objectContaining({ sub: 'user-1' }),
+      'ANNUAL',
     );
 
     jest.clearAllMocks();
