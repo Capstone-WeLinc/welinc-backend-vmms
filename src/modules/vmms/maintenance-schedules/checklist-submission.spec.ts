@@ -169,6 +169,31 @@ describe('checklist completion requirement', () => {
     expect(result.status).toBe(MaintenanceStatus.DONE);
   });
 
+  it('requires checklist-configured notes and photos during mechanic submission', () => {
+    const requiredItems = [
+      { ...assigned[0], requiresNote: true },
+      { ...assigned[1], requiresPhoto: true },
+    ];
+    const submit = (note: string) =>
+      applyWorkOrderWorkflow(
+        schedule,
+        {
+          executionItems: checked.map((item) =>
+            item.id === 'oil' ? { ...item, note } : item,
+          ),
+          partDetails: {},
+        },
+        'SUBMIT',
+        actor,
+        requiredItems,
+      );
+
+    expect(() => submit('')).toThrow('Inspect oil: add the required note.');
+    expect(() => submit('Oil check recorded.')).toThrow(
+      'Inspect brakes: upload the required photo.',
+    );
+  });
+
   it('allows incomplete drafts to be saved without marking them Done', () => {
     const result = applyWorkOrderWorkflow(
       schedule,
