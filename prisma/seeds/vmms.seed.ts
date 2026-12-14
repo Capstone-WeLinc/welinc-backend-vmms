@@ -1974,16 +1974,25 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
   existingPending.forEach(registerPendingSchedule);
   const existingPendingIds = new Set(existingPending.map(({ id }) => id));
 
-  const sequenceOnlyWorkOrderNumber = (workOrderNumber: string) => {
-    const suffix = workOrderNumber?.match(/(\d+)$/)?.[1];
-    return suffix ? `WO-${suffix.padStart(6, '0')}` : workOrderNumber;
+  const dateBasedWorkOrderNumber = (
+    workOrderNumber: string,
+    createdAt: Date,
+  ) => {
+    if (/^WO-\d{8}-\d{6}$/.test(workOrderNumber)) return workOrderNumber;
+    const suffix = workOrderNumber?.match(/^WO-(\d+)$/)?.[1];
+    if (!suffix) return workOrderNumber;
+    const date = manilaCalendarDate(createdAt)
+      .toISOString()
+      .slice(0, 10)
+      .replaceAll('-', '');
+    return `WO-${date}-${suffix.padStart(6, '0')}`;
   };
 
-  async function newWorkOrderNumber() {
+  async function newWorkOrderNumber(createdAt: Date) {
     const [row] = await prisma.$queryRaw<Array<{ suffix: string }>>`
       SELECT nextval('maintenance_schedule_work_order_number_seq')::text AS suffix
     `;
-    return `WO-${row.suffix.padStart(6, '0')}`;
+    return dateBasedWorkOrderNumber(`WO-${row.suffix}`, createdAt);
   }
 
   const createNextSeedMaintenanceSchedule = async (completedSchedule: any) => {
@@ -2130,8 +2139,11 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       createdAt: referenceDate,
     };
     const nextWorkOrderNumber = existingSuccessor?.workOrderNumber
-      ? sequenceOnlyWorkOrderNumber(existingSuccessor.workOrderNumber)
-      : await newWorkOrderNumber();
+      ? dateBasedWorkOrderNumber(
+          existingSuccessor.workOrderNumber,
+          referenceDate,
+        )
+      : await newWorkOrderNumber(referenceDate);
     const nextSchedule = await prisma.maintenanceSchedule.upsert({
       where: { id: recurrenceId },
       update: { ...nextScheduleData, workOrderNumber: nextWorkOrderNumber },
@@ -2239,7 +2251,10 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const updateData = {
       ...persistedSchedule,
       workOrderNumber: existingSchedule?.workOrderNumber
-        ? sequenceOnlyWorkOrderNumber(existingSchedule.workOrderNumber)
+        ? dateBasedWorkOrderNumber(
+            existingSchedule.workOrderNumber,
+            schedule.createdAt,
+          )
         : null,
       approvalStatus: isMaintenanceLog
         ? MaintenanceApprovalStatus.VERIFIED
@@ -2260,7 +2275,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       totalCost: schedule.totalCost ?? null,
       deletedAt: null,
     };
-    const seedWorkOrderNumber = updateData.workOrderNumber ?? await newWorkOrderNumber();
+    const seedWorkOrderNumber =
+      updateData.workOrderNumber ??
+      (await newWorkOrderNumber(schedule.createdAt));
     const createdSchedule = await prisma.maintenanceSchedule.upsert({
       where: { id: scheduleId },
       update: { ...updateData, workOrderNumber: seedWorkOrderNumber },

@@ -856,7 +856,7 @@ model ChecklistItem {
 
 model MaintenanceSchedule {
   id                         String                    @id @default(uuid()) @db.Uuid
-  workOrderNumber            String                    @unique @default(dbgenerated("('WO-'::text || lpad(nextval('maintenance_schedule_work_order_number_seq'::regclass)::text, 6, '0'::text))")) @map("work_order_number") @db.VarChar(32)
+  workOrderNumber            String                    @unique @default(dbgenerated("('WO-'::text || to_char((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila'), 'YYYYMMDD') || '-'::text || lpad(nextval('maintenance_schedule_work_order_number_seq'::regclass)::text, 6, '0'::text))")) @map("work_order_number") @db.VarChar(32)
   logNumber                  String?                   @unique @map("log_number") @db.VarChar(32)
   vehicleId                  String                    @db.VarChar(50)
   title                      String                    @db.VarChar(100)
