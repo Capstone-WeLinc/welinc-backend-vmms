@@ -38,6 +38,20 @@ const optionalEvents = {
     push: 'systemAnnouncementPush',
   },
 } as const;
+const inAppOnlyEvents = new Set([
+  'WORK_ORDER_SUBMITTED',
+  'WORK_ORDER_REVIEW_DECISION',
+  'MAINTENANCE_CANCELLATION_REQUESTED',
+  'MAINTENANCE_CANCELLATION_APPROVED',
+  'MAINTENANCE_CANCELLATION_REJECTED',
+  'MAINTENANCE_WORK_ORDER_CANCELLED',
+  'MAINTENANCE_LOG_VOID_REQUESTED',
+  'MAINTENANCE_LOG_VOID_APPROVED',
+  'MAINTENANCE_LOG_VOID_REJECTED',
+  'MAINTENANCE_LOG_UNLOCK_REQUESTED',
+  'MAINTENANCE_LOG_UNLOCK_APPROVED',
+  'MAINTENANCE_LOG_UNLOCK_REJECTED',
+]);
 
 const MAX_ATTEMPTS = 8;
 const DELIVERY_LEASE_MS = 60_000;
@@ -140,6 +154,15 @@ export class NotificationDeliveryService {
           if (prefs[optionalKey.email] === true) channels.push('EMAIL');
           if (prefs[optionalKey.push] === true) channels.push('PUSH');
         }
+      }
+      if (
+        !requiredEvents.has(eventCode) &&
+        !optionalEvents[eventCode as keyof typeof optionalEvents] &&
+        !inAppOnlyEvents.has(eventCode)
+      ) {
+        this.logger.warn(
+          `Notification ${item.id} has unregistered event code ${eventCode}; no email or push delivery was queued.`,
+        );
       }
 
       await this.prisma.$transaction(async (tx) => {

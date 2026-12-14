@@ -161,11 +161,7 @@ export class FuelEscalationService {
               attachments: { select: { name: true } },
             },
           });
-          if (
-            !current ||
-            current.status !== 'OPEN' ||
-            current.fillUp.isVoided
-          )
+          if (!current || current.status !== 'OPEN' || current.fillUp.isVoided)
             return;
 
           const day = Math.floor(age / DAY_MS);
