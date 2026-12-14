@@ -177,11 +177,57 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     {
       type: 'General Inspection',
       items: [
-        'Check all fluid levels',
-        'Inspect belts and hoses',
-        'Test battery and charging system',
-        'Check exterior and interior lights',
-        'Inspect wiper blades',
+        'Check engine, brake, coolant, washer, and power-steering fluid levels',
+        'Inspect belts, hoses, and visible fluid leaks',
+        'Test battery, charging system, and electrical connections',
+        'Check exterior and interior lights and horn operation',
+        'Inspect wiper blades, mirrors, and seat belts',
+        'Inspect steering, suspension, and undercarriage',
+        'Check exhaust condition and listen for leaks',
+        'Inspect tires for tread wear, damage, and correct pressure',
+        'Check cabin and engine air filters for restriction',
+      ],
+    },
+    {
+      type: 'Mileage-Based Preventive Maintenance',
+      items: [
+        'Change engine oil and replace the oil filter',
+        'Lubricate chassis, steering, suspension, and driveline points',
+        'Inspect belts, hoses, and fluid levels',
+        'Drain diesel fuel filter and water separator',
+        'Rotate tires and adjust cold pressure to specification',
+        'Inspect brake pads, rotors, shoes, drums, and brake lines',
+        'Check engine air-filter restriction and replace if required',
+        'Inspect cabin air filter and replace if restricted',
+        'Check front and rear differential and transfer-case fluid',
+        'Inspect transmission fluid condition and service interval',
+        'Check coolant condition and replacement interval',
+      ],
+    },
+    {
+      type: 'Wet-Season Readiness Inspection',
+      items: [
+        'Inspect tire tread, sidewalls, and cold pressure',
+        'Test headlights, brake lamps, hazard lamps, and horn',
+        'Inspect windshield, wiper blades, and washer operation',
+        'Check brake response and inspect pads, rotors, shoes, and drums',
+        'Inspect steering and suspension for looseness or damage',
+        'Check door seals, cab floor, and visible water entry points',
+        'Inspect battery terminals and secure electrical connections',
+        'Verify emergency kit and warning devices are present',
+      ],
+    },
+    {
+      type: 'Hot-Weather Cooling Inspection',
+      items: [
+        'Inspect drive belts for wear and correct tension',
+        'Pressure-test the cooling system and radiator cap',
+        'Clean radiator and air-conditioning condenser surfaces',
+        'Inspect radiator core for blockage, corrosion, and damage',
+        'Inspect radiator and heater hoses, clamps, and water-pump area',
+        'Check coolant concentration, condition, and service interval',
+        'Test battery condition and charging output',
+        'Check air-conditioning vent temperature and compressor operation',
       ],
     },
     {
@@ -216,10 +262,60 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     },
   ];
 
+  // These are illustrative demo limits, not vehicle-manufacturer or legal
+  // specifications. Operations should confirm truck-specific limits before
+  // using a checklist operationally.
+  const checklistControlsFor = (text: string) => {
+    if (text === 'Check brake pad thickness') {
+      return {
+        measurementLabel: 'Brake pad lining thickness',
+        measurementUnit: 'mm',
+        measurementMinimum: 3,
+        measurementMaximum: null,
+      };
+    }
+    if (text === 'Inspect tire tread depth') {
+      return {
+        measurementLabel: 'Tire tread depth',
+        measurementUnit: 'mm',
+        measurementMinimum: 3,
+        measurementMaximum: null,
+      };
+    }
+    return {
+      measurementLabel: null,
+      measurementUnit: null,
+      measurementMinimum: null,
+      measurementMaximum: null,
+    };
+  };
+
+  const seededChecklistItem = (text: string, order: number) => {
+    const controls = checklistControlsFor(text);
+    return {
+      text,
+      order,
+      instruction: `Follow the fleet maintenance procedure for: ${text.toLowerCase()}.`,
+      expectedResult: controls.measurementLabel
+        ? 'Record the measurement and compare it with the configured service range.'
+        : 'Confirm the item is serviceable and record any exception.',
+      requiresNote: /record|pressure|thickness|condition|fault code|timing/i.test(text),
+      requiresPhoto: /inspect|leak|wear|damage|rotor|line|hose|panel/i.test(text),
+      ...controls,
+    };
+  };
+
   const seededTemplates: any[] = [];
   const seededChecklistItemsByType = new Map<
     string,
-    { id: string; text: string }[]
+    {
+      id: string;
+      text: string;
+      measurementLabel: string | null;
+      measurementUnit: string | null;
+      measurementMinimum: Prisma.Decimal | null;
+      measurementMaximum: Prisma.Decimal | null;
+    }[]
   >();
   for (const templateData of checklistTemplatesData) {
     let t = await prisma.checklistTemplate.findFirst({
@@ -237,26 +333,39 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
 
     const existingItems = await prisma.checklistItem.findMany({
       where: { checklistTemplateId: t.id, deletedAt: null },
-      select: { id: true, text: true, instruction: true, expectedResult: true, requiresNote: true, requiresPhoto: true, order: true },
+      select: {
+        id: true,
+        text: true,
+        instruction: true,
+        expectedResult: true,
+        requiresNote: true,
+        requiresPhoto: true,
+        measurementLabel: true,
+        measurementUnit: true,
+        measurementMinimum: true,
+        measurementMaximum: true,
+        order: true,
+      },
     });
     const existingTexts = new Set(existingItems.map((item) => item.text));
     const missingItems = templateData.items.filter(
       (text) => !existingTexts.has(text),
     );
     const needsGuidance = existingItems.some((item) => !item.instruction || !item.expectedResult);
-    const seededItem = (text: string, order: number) => ({
-      text,
-      order,
-      instruction: `Follow the manufacturer's service procedure for: ${text.toLowerCase()}.`,
-      expectedResult: 'Work is within specification; record any fault, measurement, or exception.',
-      requiresNote: /record|pressure|thickness|condition|fault code|timing/i.test(text),
-      requiresPhoto: /inspect|leak|wear|damage|rotor|line|hose|panel/i.test(text),
+    const needsMeasurementControls = existingItems.some((item) => {
+      const controls = checklistControlsFor(item.text);
+      return (
+        (controls.measurementLabel &&
+          (!item.measurementLabel ||
+            !item.measurementUnit ||
+            (item.measurementMinimum == null && item.measurementMaximum == null)))
+      );
     });
-    if (missingItems.length || needsGuidance) {
+    if (missingItems.length || needsGuidance || needsMeasurementControls) {
       if (createdNewTemplate) {
         await prisma.checklistItem.createMany({
           data: templateData.items.map((text, index) => ({
-            ...seededItem(text, index), checklistTemplateId: t!.id,
+            ...seededChecklistItem(text, index), checklistTemplateId: t!.id,
           })),
           skipDuplicates: true,
         });
@@ -273,11 +382,23 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
             activeType: templateData.type,
             items: {
               create: [
-                ...existingItems.map((item) => item.instruction && item.expectedResult ? {
-                  text: item.text, order: item.order, instruction: item.instruction,
-                  expectedResult: item.expectedResult, requiresNote: item.requiresNote, requiresPhoto: item.requiresPhoto,
-                } : seededItem(item.text, item.order)),
-                ...missingItems.map((text) => seededItem(text, templateData.items.indexOf(text))),
+                ...existingItems.map((item) => {
+                  const defaults = seededChecklistItem(item.text, item.order);
+                  return {
+                    ...defaults,
+                    instruction: item.instruction || defaults.instruction,
+                    expectedResult: item.expectedResult || defaults.expectedResult,
+                    requiresNote: item.requiresNote,
+                    requiresPhoto: item.requiresPhoto,
+                    measurementLabel: item.measurementLabel ?? defaults.measurementLabel,
+                    measurementUnit: item.measurementUnit ?? defaults.measurementUnit,
+                    measurementMinimum: item.measurementMinimum ?? defaults.measurementMinimum,
+                    measurementMaximum: item.measurementMaximum ?? defaults.measurementMaximum,
+                  };
+                }),
+                ...missingItems.map((text) =>
+                  seededChecklistItem(text, templateData.items.indexOf(text)),
+                ),
               ],
             },
           },
@@ -291,7 +412,14 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
 
     const persistedItems = await prisma.checklistItem.findMany({
       where: { checklistTemplateId: t.id, deletedAt: null },
-      select: { id: true, text: true },
+      select: {
+        id: true,
+        text: true,
+        measurementLabel: true,
+        measurementUnit: true,
+        measurementMinimum: true,
+        measurementMaximum: true,
+      },
       orderBy: { order: 'asc' },
     });
     const persistedItemsByText = new Map(
@@ -501,6 +629,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     progressState?: 'IN_PROGRESS' | 'SUBMITTED';
     progressItemsCompleted?: number;
     manualTriggerReason?: string;
+    maintenanceRemarks?: string;
     overdueFromStatus?: MaintenanceStatus;
     partsCost?: number;
     laborCost?: number;
@@ -649,7 +778,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       laborCost: 650,
       parts: [
         {
-          checklistItem: 'Inspect wiper blades',
+          checklistItem: 'Inspect wiper blades, mirrors, and seat belts',
           partsUsed: 'Wiper blades',
           quantity: 2,
           materialCost: 900,
@@ -716,6 +845,8 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       progressItemsCompleted: 2,
       manualTriggerReason:
         'Driver reported hard starting and uneven idle during the morning vehicle check.',
+      maintenanceRemarks:
+        'Initial inspection is complete; fuel pressure and injector return-flow checks are in progress.',
       outsourcedProvider: 'Common Rail Fuel Injection Center',
     },
     {
@@ -823,7 +954,8 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       laborCost: 400,
       parts: [
         {
-          checklistItem: 'Check all fluid levels',
+          checklistItem:
+            'Check engine, brake, coolant, washer, and power-steering fluid levels',
           partsUsed: 'Coolant',
           quantity: 1,
           materialCost: 150,
@@ -903,6 +1035,8 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       timeDueInDays: 12,
       progressState: 'IN_PROGRESS',
       progressItemsCompleted: 3,
+      maintenanceRemarks:
+        'Coolant leak inspection is complete; pressure testing and airflow checks are in progress.',
     },
     {
       identity: 'active-fuel-injection-ngt',
@@ -918,6 +1052,8 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       progressItemsCompleted: 2,
       manualTriggerReason:
         'Garage inspection found a diesel odor near the injector lines and intermittent rough idle.',
+      maintenanceRemarks:
+        'Injector-line connections are being inspected; idle diagnostics are in progress.',
       outsourcedProvider: 'Common Rail Fuel Injection Center',
     },
     {
@@ -948,6 +1084,46 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       timeDueInDays: 18,
       progressState: 'IN_PROGRESS',
       progressItemsCompleted: 2,
+    },
+    {
+      identity: 'upcoming-mileage-pms-dak',
+      vehiclePlate: 'DAK 2917',
+      title: 'Mileage-Based Preventive Maintenance',
+      status: MaintenanceStatus.UPCOMING,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 2,
+      mechanicIndex: 2,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.ODOMETER,
+      intervalKm: 15000,
+      bufferDistanceKm: 1000,
+      dueOffsetKm: 700,
+    },
+    {
+      identity: 'upcoming-wet-season-readiness-nie',
+      vehiclePlate: 'NIE 4482',
+      title: 'Wet-Season Readiness Inspection',
+      status: MaintenanceStatus.UPCOMING,
+      priority: MaintenancePriority.MEDIUM,
+      createdDaysAgo: 3,
+      mechanicIndex: 3,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.TIME,
+      intervalType: MaintenanceIntervalType.ANNUALLY,
+      timeDueInDays: 24,
+    },
+    {
+      identity: 'upcoming-hot-weather-cooling-tgd',
+      vehiclePlate: 'TGD 908',
+      title: 'Hot-Weather Cooling Inspection',
+      status: MaintenanceStatus.UPCOMING,
+      priority: MaintenancePriority.HIGH,
+      createdDaysAgo: 4,
+      mechanicIndex: 1,
+      accountType: AccountType.IN_HOUSE,
+      triggerType: MaintenanceTriggerType.TIME,
+      intervalType: MaintenanceIntervalType.SEMI_ANNUALLY,
+      timeDueInDays: 16,
     },
     {
       identity: 'active-tire-rotation-nhc',
@@ -1341,6 +1517,42 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     'Test battery and charging system': 'Battery and charging output within normal operating range.',
     'Check exterior and interior lights': 'All inspected lamps and indicators operational.',
     'Inspect wiper blades': 'Wiper blades clear the windshield without streaking.',
+    'Check engine, brake, coolant, washer, and power-steering fluid levels': 'Fluid levels checked against service marks; no top-up or leak repair required.',
+    'Inspect belts, hoses, and visible fluid leaks': 'Belts show no fraying; hoses are secure with no visible seepage.',
+    'Test battery, charging system, and electrical connections': 'Battery terminals secure and charging output within the vehicle service range.',
+    'Check exterior and interior lights and horn operation': 'Headlamps, signals, brake lamps, cabin lights, and horn operated during the check.',
+    'Inspect wiper blades, mirrors, and seat belts': 'Mirrors secure, belts latch and retract, and wipers clear the swept area.',
+    'Inspect steering, suspension, and undercarriage': 'No loose steering joints, damaged suspension mounts, or fresh undercarriage leaks observed.',
+    'Check exhaust condition and listen for leaks': 'Exhaust supports secure with no audible leak at idle.',
+    'Inspect tires for tread wear, damage, and correct pressure': 'Tread and sidewalls serviceable; cold pressures recorded against the vehicle placard.',
+    'Check cabin and engine air filters for restriction': 'Filters checked for restriction; housings and intake seals secure.',
+    'Change engine oil and replace the oil filter': 'Oil and filter changed at the scheduled interval; level verified after warm-up.',
+    'Lubricate chassis, steering, suspension, and driveline points': 'Serviceable grease points lubricated; excess grease wiped from fittings.',
+    'Inspect belts, hoses, and fluid levels': 'Drive belts and hoses inspected; engine, brake, and coolant levels recorded.',
+    'Drain diesel fuel filter and water separator': 'Separator drained with no water contamination or debris observed.',
+    'Rotate tires and adjust cold pressure to specification': 'Rotation pattern and final cold pressures recorded; wheel fasteners torqued to specification.',
+    'Inspect brake pads, rotors, shoes, drums, and brake lines': 'Brake lining measurements recorded by axle; no leaks or cracks observed.',
+    'Check engine air-filter restriction and replace if required': 'Restriction indicator checked; filter replaced only if it exceeded the service limit.',
+    'Inspect cabin air filter and replace if restricted': 'Cabin filter checked for blockage and replaced only if airflow was restricted.',
+    'Check front and rear differential and transfer-case fluid': 'Fluid levels checked at service plugs; no metal debris or leakage observed.',
+    'Inspect transmission fluid condition and service interval': 'Fluid condition and service history reviewed; no interval-based change was due.',
+    'Check coolant condition and replacement interval': 'Coolant level and condition recorded; replacement interval checked against service history.',
+    'Inspect tire tread, sidewalls, and cold pressure': 'Tires checked for cuts, bulges, and adequate tread; cold pressures recorded.',
+    'Test headlights, brake lamps, hazard lamps, and horn': 'All tested lamps illuminated and horn sounded correctly.',
+    'Inspect windshield, wiper blades, and washer operation': 'Windshield clear of obstructing damage; wipers and washer jets operated correctly.',
+    'Check brake response and inspect pads, rotors, shoes, and drums': 'Roadside brake response normal; lining condition and any wear noted for follow-up.',
+    'Inspect steering and suspension for looseness or damage': 'Steering joints and suspension mounts checked with no abnormal play observed.',
+    'Check door seals, cab floor, and visible water entry points': 'Door seals seated and cab floor dry; no visible water entry points found.',
+    'Inspect battery terminals and secure electrical connections': 'Battery terminals clean and tight; accessible electrical connectors secure.',
+    'Verify emergency kit and warning devices are present': 'Warning triangle, wheel chock, and assigned emergency kit checked against fleet inventory.',
+    'Inspect drive belts for wear and correct tension': 'Belt condition and tension checked against the service specification.',
+    'Pressure-test the cooling system and radiator cap': 'Cooling system held test pressure; cap relief function within specification.',
+    'Clean radiator and air-conditioning condenser surfaces': 'Debris removed from cooling fins without bending the core.',
+    'Inspect radiator core for blockage, corrosion, and damage': 'Core surfaces clear with no significant corrosion or impact damage observed.',
+    'Inspect radiator and heater hoses, clamps, and water-pump area': 'Hoses and clamps secure; no coolant trace or water-pump seepage observed.',
+    'Check coolant concentration, condition, and service interval': 'Coolant concentration recorded and condition checked against the scheduled replacement interval.',
+    'Test battery condition and charging output': 'Battery test passed and alternator output remained within service range.',
+    'Check air-conditioning vent temperature and compressor operation': 'Vent temperature and compressor cycling checked; no abnormal noise observed.',
     'Test injection pump pressure and timing': 'Pump timing and delivery checked against service specifications.',
     'Bench-test injectors and record results': 'Injector test results recorded; spray pattern even.',
     'Replace fuel filters and injector seals as needed': 'Fuel filter and injector seal condition checked for leaks.',
@@ -1380,6 +1592,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     'Tire Rotation': 'Tires inspected and rotated; pressures and wheel fasteners checked.',
     'Engine Tune-up': 'Fuel and intake systems serviced; engine fault scan and idle checked after work.',
     'General Inspection': 'Scheduled vehicle inspection completed; fluids, safety equipment, lights, and belts checked.',
+    'Mileage-Based Preventive Maintenance': 'Mileage interval service completed; lubricated chassis points, replaced due filters, and recorded fluid and brake checks.',
+    'Wet-Season Readiness Inspection': 'Wet-season checks completed; tires, visibility, braking, electrical connections, and emergency equipment inspected.',
+    'Hot-Weather Cooling Inspection': 'Cooling and air-conditioning checks completed; system pressure, coolant condition, airflow, and belt condition recorded.',
     'Fuel Injection Service': 'Fuel delivery components serviced; connections checked and engine idle verified.',
     'Body and Paint Repair': 'Panel repair and refinishing completed; fit, finish, lamps, and safety markings inspected.',
     'Cooling System and Aircon Service': 'Cooling and air-conditioning systems serviced; pressure and operating temperature checked.',
@@ -1545,6 +1760,12 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
               quantity: part.quantity,
             }
           : {}),
+        ...(completed && item.text === 'Check brake pad thickness'
+          ? { measurementValue: part ? 10 : 7.2 }
+          : {}),
+        ...(completed && item.text === 'Inspect tire tread depth'
+          ? { measurementValue: 5.4 }
+          : {}),
       };
     });
     const partDetails: Record<
@@ -1591,6 +1812,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
           ...(parts.length > 0 ? { partDetails } : {}),
           ...(fixture.overdueFromStatus
             ? { overdueFromStatus: fixture.overdueFromStatus }
+            : {}),
+          ...(fixture.maintenanceRemarks
+            ? { maintenanceRemarks: fixture.maintenanceRemarks }
             : {}),
           ...(checklistComplete
             ? {
@@ -1750,16 +1974,25 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
   existingPending.forEach(registerPendingSchedule);
   const existingPendingIds = new Set(existingPending.map(({ id }) => id));
 
-  const sequenceOnlyWorkOrderNumber = (workOrderNumber: string) => {
-    const suffix = workOrderNumber?.match(/(\d+)$/)?.[1];
-    return suffix ? `WO-${suffix.padStart(6, '0')}` : workOrderNumber;
+  const dateBasedWorkOrderNumber = (
+    workOrderNumber: string,
+    createdAt: Date,
+  ) => {
+    if (/^WO-\d{8}-\d{6}$/.test(workOrderNumber)) return workOrderNumber;
+    const suffix = workOrderNumber?.match(/^WO-(\d+)$/)?.[1];
+    if (!suffix) return workOrderNumber;
+    const date = manilaCalendarDate(createdAt)
+      .toISOString()
+      .slice(0, 10)
+      .replaceAll('-', '');
+    return `WO-${date}-${suffix.padStart(6, '0')}`;
   };
 
-  async function newWorkOrderNumber() {
+  async function newWorkOrderNumber(createdAt: Date) {
     const [row] = await prisma.$queryRaw<Array<{ suffix: string }>>`
       SELECT nextval('maintenance_schedule_work_order_number_seq')::text AS suffix
     `;
-    return `WO-${row.suffix.padStart(6, '0')}`;
+    return dateBasedWorkOrderNumber(`WO-${row.suffix}`, createdAt);
   }
 
   const createNextSeedMaintenanceSchedule = async (completedSchedule: any) => {
@@ -1906,8 +2139,11 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       createdAt: referenceDate,
     };
     const nextWorkOrderNumber = existingSuccessor?.workOrderNumber
-      ? sequenceOnlyWorkOrderNumber(existingSuccessor.workOrderNumber)
-      : await newWorkOrderNumber();
+      ? dateBasedWorkOrderNumber(
+          existingSuccessor.workOrderNumber,
+          referenceDate,
+        )
+      : await newWorkOrderNumber(referenceDate);
     const nextSchedule = await prisma.maintenanceSchedule.upsert({
       where: { id: recurrenceId },
       update: { ...nextScheduleData, workOrderNumber: nextWorkOrderNumber },
@@ -2015,7 +2251,10 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     const updateData = {
       ...persistedSchedule,
       workOrderNumber: existingSchedule?.workOrderNumber
-        ? sequenceOnlyWorkOrderNumber(existingSchedule.workOrderNumber)
+        ? dateBasedWorkOrderNumber(
+            existingSchedule.workOrderNumber,
+            schedule.createdAt,
+          )
         : null,
       approvalStatus: isMaintenanceLog
         ? MaintenanceApprovalStatus.VERIFIED
@@ -2036,7 +2275,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       totalCost: schedule.totalCost ?? null,
       deletedAt: null,
     };
-    const seedWorkOrderNumber = updateData.workOrderNumber ?? await newWorkOrderNumber();
+    const seedWorkOrderNumber =
+      updateData.workOrderNumber ??
+      (await newWorkOrderNumber(schedule.createdAt));
     const createdSchedule = await prisma.maintenanceSchedule.upsert({
       where: { id: scheduleId },
       update: { ...updateData, workOrderNumber: seedWorkOrderNumber },

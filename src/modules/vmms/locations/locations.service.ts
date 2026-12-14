@@ -18,14 +18,15 @@ export class LocationsService {
     return garages.map((g) => ({
       id: g.id,
       name: g.name,
+      address: g.address,
       isActive: g.isActive,
     }));
   }
 
-  async createGarage(dto: { name: string }) {
+  async createGarage(dto: { name: string; address: string }) {
     return this.prisma.$transaction(async (tx) => {
       const garage = await tx.garage.create({
-        data: { name: dto.name.trim() },
+        data: { name: dto.name.trim(), address: dto.address.trim() },
       });
       await this.fleetChanges.recordChange(tx, {
         entityType: 'GARAGE',
@@ -36,17 +37,22 @@ export class LocationsService {
     });
   }
 
-  async updateGarage(id: string, dto: { name?: string; isActive?: boolean }) {
+  async updateGarage(
+    id: string,
+    dto: { name?: string; address?: string; isActive?: boolean },
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const previous = await tx.garage.findUnique({ where: { id } });
       if (!previous) throw new NotFoundException('Garage not found.');
 
       const data = {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.address !== undefined ? { address: dto.address.trim() } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       };
       const changed =
         (data.name !== undefined && data.name !== previous.name) ||
+        (data.address !== undefined && data.address !== previous.address) ||
         (data.isActive !== undefined && data.isActive !== previous.isActive);
       if (!changed) return previous;
 

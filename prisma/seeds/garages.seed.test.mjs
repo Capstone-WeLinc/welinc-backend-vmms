@@ -21,12 +21,25 @@ test('seeded garage IDs are stable across complete reseeds', async () => {
   const garages = await seedGarages(prisma);
 
   assert.deepEqual(
-    garages.map(({ id, name }) => [name, id]),
+    garages.map(({ id, name, address }) => [name, id, address]),
     [
-      ['Sta. Rosa', seedId('garage:Sta. Rosa')],
-      ['Marikina', seedId('garage:Marikina')],
-      ['Pulilan', seedId('garage:Pulilan')],
+      [
+        'Sta. Rosa',
+        seedId('garage:Sta. Rosa'),
+        'National Highway, Barangay Balibago, City of Santa Rosa, Laguna 4026',
+      ],
+      [
+        'Marikina',
+        seedId('garage:Marikina'),
+        'J.P. Rizal Street, Barangay Concepcion Uno, Marikina City 1807',
+      ],
+      [
+        'Pulilan',
+        seedId('garage:Pulilan'),
+        'Pulilan-Plaridel Diversion Road, Barangay Dulong Malabon, Pulilan, Bulacan 3005',
+      ],
     ],
   );
   assert.equal(upserts.length, 3);
+  assert.ok(upserts.every(({ update }) => typeof update.address === 'string'));
 });

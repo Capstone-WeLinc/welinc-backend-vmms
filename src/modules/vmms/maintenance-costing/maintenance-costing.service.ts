@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import {
   MaintenanceApprovalStatus,
+  MaintenanceCostThresholdPeriod,
   MaintenanceStatus,
   Prisma,
 } from '@prisma/client';
@@ -14,6 +15,8 @@ import { PrismaService } from '../../../shared/prisma.service';
 export type MaintenanceCostingActor = { sub: string; email: string };
 type MaintenanceCostingExportFormat = 'PDF' | 'XLSX' | 'XLS' | 'CSV';
 type MaintenanceCostingExportView = 'COSTING' | 'MAINTENANCE_REPORT';
+type ThresholdPeriod = MaintenanceCostThresholdPeriod;
+const DEFAULT_THRESHOLD_PERIOD = MaintenanceCostThresholdPeriod.MONTHLY;
 
 type CostSchedule = {
   id: string;
@@ -189,6 +192,45 @@ function monthOffset(monthKey: string, offset: number) {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+function manilaYearKey(date: Date) {
+  return String(manilaDateParts(date).year);
+}
+
+function yearOffset(yearKey: string, offset: number) {
+  return String(Number(yearKey) + offset);
+}
+
+function thresholdBucketKey(period: ThresholdPeriod, date: Date) {
+  return period === MaintenanceCostThresholdPeriod.ANNUAL
+    ? manilaYearKey(date)
+    : manilaMonthKey(date);
+}
+
+function thresholdBucketOffset(
+  period: ThresholdPeriod,
+  bucketKey: string,
+  offset: number,
+) {
+  return period === MaintenanceCostThresholdPeriod.ANNUAL
+    ? yearOffset(bucketKey, offset)
+    : monthOffset(bucketKey, offset);
+}
+
+function thresholdBucketKeysInRange(
+  period: ThresholdPeriod,
+  from: Date,
+  to: Date,
+) {
+  const keys: string[] = [];
+  const lastKey = thresholdBucketKey(period, to);
+  let currentKey = thresholdBucketKey(period, from);
+  while (currentKey <= lastKey) {
+    keys.push(currentKey);
+    currentKey = thresholdBucketOffset(period, currentKey, 1);
+  }
+  return keys;
+}
+
 function manilaTimestamp(date: Date) {
   return new Intl.DateTimeFormat('en-PH', {
     timeZone: 'Asia/Manila',
@@ -235,10 +277,7 @@ export class MaintenanceCostingService {
       throw new BadRequestException('from must be on or before to.');
     }
 
-    const historyFrom = from
-      ? parseDateOnly(`${monthOffset(manilaMonthKey(from), -2)}-01`, 'from')
-      : undefined;
-    const [vehicles, schedules, setting] = await Promise.all([
+    const [vehicles, setting] = await Promise.all([
       this.prisma.vehicle.findMany({
         where: { deletedAt: null },
         select: {
@@ -249,45 +288,94 @@ export class MaintenanceCostingService {
           isActive: true,
           garage: { select: { name: true } },
           maintenanceCostingThreshold: {
-            select: { threshold: true, updatedAt: true },
+            select: { threshold: true, thresholdPeriod: true, updatedAt: true },
           },
         },
         orderBy: { plateNumber: 'asc' },
-      }),
-      this.prisma.maintenanceSchedule.findMany({
-        where: {
-          deletedAt: null,
-          status: MaintenanceStatus.COMPLETED,
-          approvalStatus: MaintenanceApprovalStatus.VERIFIED,
-          completedAt: {
-            ...(historyFrom ? { gte: historyFrom } : {}),
-            lt: toExclusive,
-          },
-        },
-        select: {
-          id: true,
-          workOrderNumber: true,
-          vehicleId: true,
-          title: true,
-          assignedMechanic: true,
-          completedAt: true,
-          partsCost: true,
-          laborCost: true,
-          totalCost: true,
-          workOrderProgress: true,
-        },
-        orderBy: { completedAt: 'desc' },
       }),
       this.prisma.maintenanceCostingSetting.findUnique({
         where: { id: 'default' },
       }),
     ]);
 
+    const threshold =
+      setting?.threshold == null ? null : decimalNumber(setting.threshold);
+    const thresholdPeriod =
+      setting?.thresholdPeriod ?? DEFAULT_THRESHOLD_PERIOD;
+    const hasAnnualThreshold =
+      (threshold != null &&
+        thresholdPeriod === MaintenanceCostThresholdPeriod.ANNUAL) ||
+      vehicles.some(
+        (vehicle) =>
+          decimalNumber(vehicle.maintenanceCostingThreshold?.threshold) !=
+            null &&
+          vehicle.maintenanceCostingThreshold?.thresholdPeriod ===
+            MaintenanceCostThresholdPeriod.ANNUAL,
+      );
+
+    const historyStarts: Date[] = [];
+    let scheduleQueryToExclusive = toExclusive;
+    if (from) {
+      historyStarts.push(
+        parseDateOnly(`${monthOffset(manilaMonthKey(from), -2)}-01`, 'from'),
+        parseDateOnly(`${manilaMonthKey(from)}-01`, 'from'),
+      );
+      const monthAfterEnd = parseDateOnly(
+        `${monthOffset(manilaMonthKey(toInclusive), 1)}-01`,
+        'to',
+      );
+      scheduleQueryToExclusive = monthAfterEnd;
+      if (hasAnnualThreshold) {
+        const endYear = manilaYearKey(toInclusive);
+        historyStarts.push(
+          parseDateOnly(`${manilaYearKey(from)}-01-01`, 'from'),
+          parseDateOnly(`${yearOffset(endYear, -2)}-01-01`, 'from'),
+        );
+        const yearAfterEnd = parseDateOnly(
+          `${yearOffset(endYear, 1)}-01-01`,
+          'to',
+        );
+        if (yearAfterEnd > scheduleQueryToExclusive) {
+          scheduleQueryToExclusive = yearAfterEnd;
+        }
+      }
+    }
+    const historyFrom = historyStarts.reduce<Date | undefined>(
+      (earliest, candidate) =>
+        !earliest || candidate < earliest ? candidate : earliest,
+      undefined,
+    );
+    const schedules = await this.prisma.maintenanceSchedule.findMany({
+      where: {
+        deletedAt: null,
+        status: MaintenanceStatus.COMPLETED,
+        approvalStatus: MaintenanceApprovalStatus.VERIFIED,
+        completedAt: {
+          ...(historyFrom ? { gte: historyFrom } : {}),
+          lt: scheduleQueryToExclusive,
+        },
+      },
+      select: {
+        id: true,
+        workOrderNumber: true,
+        vehicleId: true,
+        title: true,
+        assignedMechanic: true,
+        completedAt: true,
+        partsCost: true,
+        laborCost: true,
+        totalCost: true,
+        workOrderProgress: true,
+      },
+      orderBy: { completedAt: 'desc' },
+    });
+
     const vehicleByPlate = new Map(
       vehicles.map((vehicle) => [vehicle.plateNumber, vehicle]),
     );
     const totals = new Map<string, number>();
     const monthlyTotals = new Map<string, Map<string, number>>();
+    const annualTotals = new Map<string, Map<string, number>>();
     const recordsByVehicle = new Map<string, CostRecord[]>();
     let earliestCompletion: Date | undefined;
     for (const schedule of schedules as CostSchedule[]) {
@@ -303,6 +391,11 @@ export class MaintenanceCostingService {
         monthlyTotals.get(vehicle.id) ?? new Map<string, number>();
       byMonth.set(month, (byMonth.get(month) ?? 0) + cost.totalCost);
       monthlyTotals.set(vehicle.id, byMonth);
+
+      const year = manilaYearKey(schedule.completedAt);
+      const byYear = annualTotals.get(vehicle.id) ?? new Map<string, number>();
+      byYear.set(year, (byYear.get(year) ?? 0) + cost.totalCost);
+      annualTotals.set(vehicle.id, byYear);
 
       if (
         (allTime || (from && schedule.completedAt >= from)) &&
@@ -324,28 +417,55 @@ export class MaintenanceCostingService {
       }
     }
 
-    const threshold =
-      setting?.threshold == null ? null : decimalNumber(setting.threshold);
     const truckCosts = vehicles.map((vehicle) => {
       const totalCost = Math.round((totals.get(vehicle.id) ?? 0) * 100) / 100;
       const months = monthlyTotals.get(vehicle.id) ?? new Map<string, number>();
-      const lastMonth = manilaMonthKey(toInclusive);
+      const years = annualTotals.get(vehicle.id) ?? new Map<string, number>();
       const overrideThreshold = decimalNumber(
         vehicle.maintenanceCostingThreshold?.threshold,
       );
+      const overrideThresholdPeriod =
+        overrideThreshold == null
+          ? null
+          : (vehicle.maintenanceCostingThreshold?.thresholdPeriod ??
+            DEFAULT_THRESHOLD_PERIOD);
       const effectiveThreshold = overrideThreshold ?? threshold;
+      const effectiveThresholdPeriod =
+        overrideThreshold != null
+          ? (overrideThresholdPeriod ?? DEFAULT_THRESHOLD_PERIOD)
+          : thresholdPeriod;
       const thresholdSource =
         overrideThreshold != null
           ? 'VEHICLE_OVERRIDE'
           : threshold != null
             ? 'FLEET_DEFAULT'
             : 'UNCONFIGURED';
+      const periodTotals =
+        effectiveThresholdPeriod === MaintenanceCostThresholdPeriod.ANNUAL
+          ? years
+          : months;
+      const selectedBucketKeys = allTime
+        ? [...periodTotals.keys()]
+        : thresholdBucketKeysInRange(
+            effectiveThresholdPeriod,
+            from ?? toInclusive,
+            toInclusive,
+          );
+      const lastBucket = thresholdBucketKey(
+        effectiveThresholdPeriod,
+        toInclusive,
+      );
       const recurringHighCost =
         effectiveThreshold != null &&
         [0, 1, 2].every(
           (offset) =>
-            (months.get(monthOffset(lastMonth, -offset)) ?? 0) >
-            effectiveThreshold,
+            (periodTotals.get(
+              thresholdBucketOffset(
+                effectiveThresholdPeriod,
+                lastBucket,
+                -offset,
+              ),
+            ) ?? 0) > effectiveThreshold,
         );
       return {
         vehicleId: vehicle.id,
@@ -356,9 +476,15 @@ export class MaintenanceCostingService {
         isActive: vehicle.isActive,
         totalCost,
         overrideThreshold,
+        overrideThresholdPeriod,
         effectiveThreshold,
+        effectiveThresholdPeriod,
         thresholdSource,
-        flagged: effectiveThreshold != null && totalCost > effectiveThreshold,
+        flagged:
+          effectiveThreshold != null &&
+          selectedBucketKeys.some(
+            (key) => (periodTotals.get(key) ?? 0) > effectiveThreshold,
+          ),
         recurringHighCost,
         records: recordsByVehicle.get(vehicle.id) ?? [],
       };
@@ -390,6 +516,7 @@ export class MaintenanceCostingService {
     return {
       period: effectivePeriod,
       threshold,
+      thresholdPeriod,
       totalMaintenanceCosts,
       mostCostlyTruck: mostCostlyTruck
         ? {
@@ -407,7 +534,11 @@ export class MaintenanceCostingService {
     };
   }
 
-  async updateThreshold(value: number, actor: MaintenanceCostingActor) {
+  async updateThreshold(
+    value: number,
+    actor: MaintenanceCostingActor,
+    period?: ThresholdPeriod,
+  ) {
     if (
       !Number.isFinite(value) ||
       value <= 0 ||
@@ -422,16 +553,20 @@ export class MaintenanceCostingService {
       const previous = await tx.maintenanceCostingSetting.findUnique({
         where: { id: 'default' },
       });
+      const thresholdPeriod =
+        period ?? previous?.thresholdPeriod ?? DEFAULT_THRESHOLD_PERIOD;
       const saved = await tx.maintenanceCostingSetting.upsert({
         where: { id: 'default' },
         create: {
           id: 'default',
           threshold,
+          thresholdPeriod,
           updatedById: actor.sub,
           updatedByEmail: actor.email,
         },
         update: {
           threshold,
+          thresholdPeriod,
           updatedById: actor.sub,
           updatedByEmail: actor.email,
         },
@@ -442,10 +577,13 @@ export class MaintenanceCostingService {
           actorEmail: actor.email,
           previousThreshold: previous?.threshold ?? null,
           newThreshold: threshold,
+          previousThresholdPeriod: previous?.thresholdPeriod ?? null,
+          newThresholdPeriod: saved.thresholdPeriod,
         },
       });
       return {
         threshold: decimalNumber(saved.threshold) ?? Number(value.toFixed(2)),
+        period: saved.thresholdPeriod,
         updatedAt: saved.updatedAt,
       };
     });
@@ -455,7 +593,7 @@ export class MaintenanceCostingService {
     const [setting, vehicles] = await Promise.all([
       this.prisma.maintenanceCostingSetting.findUnique({
         where: { id: 'default' },
-        select: { threshold: true, updatedAt: true },
+        select: { threshold: true, thresholdPeriod: true, updatedAt: true },
       }),
       this.prisma.vehicle.findMany({
         where: { deletedAt: null },
@@ -466,22 +604,34 @@ export class MaintenanceCostingService {
           model: true,
           isActive: true,
           maintenanceCostingThreshold: {
-            select: { threshold: true, updatedAt: true },
+            select: { threshold: true, thresholdPeriod: true, updatedAt: true },
           },
         },
         orderBy: { plateNumber: 'asc' },
       }),
     ]);
     const fleetThreshold = decimalNumber(setting?.threshold);
+    const fleetThresholdPeriod =
+      setting?.thresholdPeriod ?? DEFAULT_THRESHOLD_PERIOD;
 
     return {
       fleetThreshold,
+      fleetThresholdPeriod,
       fleetUpdatedAt: setting?.updatedAt ?? null,
       vehicles: vehicles.map((vehicle) => {
         const overrideThreshold = decimalNumber(
           vehicle.maintenanceCostingThreshold?.threshold,
         );
+        const overrideThresholdPeriod =
+          overrideThreshold == null
+            ? null
+            : (vehicle.maintenanceCostingThreshold?.thresholdPeriod ??
+              DEFAULT_THRESHOLD_PERIOD);
         const effectiveThreshold = overrideThreshold ?? fleetThreshold;
+        const effectiveThresholdPeriod =
+          overrideThreshold != null
+            ? (overrideThresholdPeriod ?? DEFAULT_THRESHOLD_PERIOD)
+            : fleetThresholdPeriod;
         return {
           vehicleId: vehicle.id,
           plateNumber: vehicle.plateNumber,
@@ -489,7 +639,9 @@ export class MaintenanceCostingService {
           model: vehicle.model,
           isActive: vehicle.isActive,
           overrideThreshold,
+          overrideThresholdPeriod,
           effectiveThreshold,
+          effectiveThresholdPeriod,
           thresholdSource:
             overrideThreshold != null
               ? 'VEHICLE_OVERRIDE'
@@ -506,6 +658,7 @@ export class MaintenanceCostingService {
     vehicleId: string,
     value: number,
     actor: MaintenanceCostingActor,
+    period?: ThresholdPeriod,
   ) {
     if (
       !Number.isFinite(value) ||
@@ -528,16 +681,20 @@ export class MaintenanceCostingService {
       const previous = await tx.maintenanceCostingVehicleThreshold.findUnique({
         where: { vehicleId },
       });
+      const thresholdPeriod =
+        period ?? previous?.thresholdPeriod ?? DEFAULT_THRESHOLD_PERIOD;
       const saved = await tx.maintenanceCostingVehicleThreshold.upsert({
         where: { vehicleId },
         create: {
           vehicleId,
           threshold,
+          thresholdPeriod,
           updatedById: actor.sub,
           updatedByEmail: actor.email,
         },
         update: {
           threshold,
+          thresholdPeriod,
           updatedById: actor.sub,
           updatedByEmail: actor.email,
         },
@@ -551,12 +708,15 @@ export class MaintenanceCostingService {
           actorEmail: actor.email,
           previousThreshold: previous?.threshold ?? null,
           newThreshold: threshold,
+          previousThresholdPeriod: previous?.thresholdPeriod ?? null,
+          newThresholdPeriod: saved.thresholdPeriod,
         },
       });
       return {
         vehicleId,
         overrideThreshold:
           decimalNumber(saved.threshold) ?? Number(value.toFixed(2)),
+        overrideThresholdPeriod: saved.thresholdPeriod,
         updatedAt: saved.updatedAt,
       };
     });
@@ -592,6 +752,8 @@ export class MaintenanceCostingService {
           actorEmail: actor.email,
           previousThreshold: previous.threshold,
           newThreshold: null,
+          previousThresholdPeriod: previous.thresholdPeriod,
+          newThresholdPeriod: null,
         },
       });
       return { vehicleId, overrideThreshold: null, cleared: true };
@@ -633,6 +795,7 @@ export class MaintenanceCostingService {
       'Completed Cost (PHP)',
       'Completed Records',
       'Effective Threshold (PHP)',
+      'Effective Threshold Period',
       'Threshold Source',
       'High-Cost Flag',
       'Recurring High-Cost Candidate',
@@ -646,6 +809,7 @@ export class MaintenanceCostingService {
         truck.totalCost,
         truck.records.length,
         truck.effectiveThreshold ?? '',
+        truck.effectiveThresholdPeriod,
         truck.thresholdSource === 'VEHICLE_OVERRIDE'
           ? 'Vehicle override'
           : truck.thresholdSource === 'FLEET_DEFAULT'

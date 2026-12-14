@@ -98,10 +98,7 @@ export class ChecklistsController {
   }
 
   @Post('sync')
-  syncTemplates(
-    @Body()
-    templates: Record<string, { id: string; text: string }[]>,
-  ) {
+  syncTemplates(@Body() templates: unknown) {
     return this.checklistsService.upsertMany(templates);
   }
 }

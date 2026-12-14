@@ -7,7 +7,7 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import { MaintenanceStatus, VehicleStatus } from '@prisma/client';
+import { MaintenanceStatus, Prisma, VehicleStatus } from '@prisma/client';
 import type { Response } from 'express';
 import { PrismaService } from '../../../shared/prisma.service';
 import { ServiceRoute } from '../../../auth/verify/guards';
@@ -26,17 +26,45 @@ function dateOnly(value: Date | null) {
   return value?.toISOString().slice(0, 10) ?? null;
 }
 
+const fleetVehicleSelect = {
+  id: true,
+  plateNumber: true,
+  make: true,
+  model: true,
+  year: true,
+  truckSizeCategory: true,
+  dimensions: true,
+  capacity: true,
+  odometer: true,
+  status: true,
+  availabilityVersion: true,
+  garageId: true,
+  updatedAt: true,
+} satisfies Prisma.VehicleSelect;
+
+type FleetVehicleRow = Prisma.VehicleGetPayload<{
+  select: typeof fleetVehicleSelect;
+}>;
+
+type FleetMaintenanceDetails = {
+  expectedBackAt: string | null;
+  statusReason: string | null;
+  statusSince: string | null;
+  statusRemarks: string | null;
+};
+
 @Controller('fleet')
 export class FleetController {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async expectedBackDates(
-    vehicles: Array<{ plateNumber: string; status: VehicleStatus }>,
-  ) {
+  private async maintenanceDetails(
+    vehicles: FleetVehicleRow[],
+  ): Promise<Map<string, FleetMaintenanceDetails>> {
     const maintenanceVehicles = vehicles.filter(
       (vehicle) => vehicle.status === VehicleStatus.UNDER_MAINTENANCE,
     );
-    if (!maintenanceVehicles.length) return new Map<string, string | null>();
+    if (!maintenanceVehicles.length)
+      return new Map<string, FleetMaintenanceDetails>();
 
     const schedules = await this.prisma.maintenanceSchedule.findMany({
       where: {
@@ -56,13 +84,24 @@ export class FleetController {
         vehicleId: true,
         status: true,
         workOrderProgress: true,
+        workOrderNumber: true,
+        title: true,
+        startedAt: true,
+        updatedAt: true,
         targetDueDate: true,
         expectedReturnDate: true,
       },
     });
-    const estimates = new Map<
+    const details = new Map<
       string,
-      { latestDate: string | null; missingDate: boolean }
+      {
+        latestDate: string | null;
+        missingDate: boolean;
+        statusReason: string | null;
+        statusSince: string | null;
+        statusRemarks: string | null;
+        latestWorkOrderAt: number;
+      }
     >();
     for (const schedule of schedules) {
       const isActive =
@@ -75,25 +114,48 @@ export class FleetController {
       const estimate = dateOnly(
         schedule.targetDueDate ?? schedule.expectedReturnDate,
       );
-      const current = estimates.get(schedule.vehicleId) ?? {
+      const progress =
+        schedule.workOrderProgress &&
+        typeof schedule.workOrderProgress === 'object' &&
+        !Array.isArray(schedule.workOrderProgress)
+          ? (schedule.workOrderProgress as Record<string, unknown>)
+          : {};
+      const current = details.get(schedule.vehicleId) ?? {
         latestDate: null,
         missingDate: false,
+        statusReason: null,
+        statusSince: null,
+        statusRemarks: null,
+        latestWorkOrderAt: -1,
       };
       if (!estimate) current.missingDate = true;
       else if (!current.latestDate || estimate > current.latestDate) {
         current.latestDate = estimate;
       }
-      estimates.set(schedule.vehicleId, current);
+      const workOrderAt = (schedule.startedAt ?? schedule.updatedAt).getTime();
+      if (workOrderAt >= current.latestWorkOrderAt) {
+        current.latestWorkOrderAt = workOrderAt;
+        current.statusReason = schedule.title || schedule.workOrderNumber;
+        current.statusSince = schedule.startedAt?.toISOString() ?? null;
+        current.statusRemarks =
+          typeof progress.maintenanceRemarks === 'string'
+            ? progress.maintenanceRemarks
+            : null;
+      }
+      details.set(schedule.vehicleId, current);
     }
-    const expectedBackDates = new Map<string, string | null>();
+    const maintenanceDetails = new Map<string, FleetMaintenanceDetails>();
     for (const vehicle of maintenanceVehicles) {
-      const estimate = estimates.get(vehicle.plateNumber);
-      expectedBackDates.set(
-        vehicle.plateNumber,
-        estimate && !estimate.missingDate ? estimate.latestDate : null,
-      );
+      const detail = details.get(vehicle.plateNumber);
+      maintenanceDetails.set(vehicle.plateNumber, {
+        expectedBackAt:
+          detail && !detail.missingDate ? detail.latestDate : null,
+        statusReason: detail?.statusReason ?? null,
+        statusSince: detail?.statusSince ?? null,
+        statusRemarks: detail?.statusRemarks ?? null,
+      });
     }
-    return expectedBackDates;
+    return maintenanceDetails;
   }
 
   @ServiceRoute('fleet.read', 'bms', 'vrms')
@@ -111,26 +173,18 @@ export class FleetController {
         ...(garageId ? { garageId } : {}),
       },
       orderBy: { plateNumber: 'asc' },
-      select: {
-        id: true,
-        plateNumber: true,
-        make: true,
-        model: true,
-        year: true,
-        truckSizeCategory: true,
-        capacity: true,
-        odometer: true,
-        status: true,
-        availabilityVersion: true,
-        garageId: true,
-        updatedAt: true,
-      },
+      select: fleetVehicleSelect,
     });
-    const expectedBackDates = await this.expectedBackDates(rows);
+    const maintenanceDetails = await this.maintenanceDetails(rows);
     return {
       vehicles: rows.map((vehicle) => ({
         ...vehicle,
-        expectedBackAt: expectedBackDates.get(vehicle.plateNumber) ?? null,
+        ...(maintenanceDetails.get(vehicle.plateNumber) ?? {
+          expectedBackAt: null,
+          statusReason: null,
+          statusSince: null,
+          statusRemarks: null,
+        }),
         isAssignable: vehicle.status === 'AVAILABLE',
       })),
     };
@@ -145,30 +199,22 @@ export class FleetController {
     response.setHeader('Cache-Control', 'no-store');
     const vehicle = await this.prisma.vehicle.findFirst({
       where: { id, isActive: true, deletedAt: null },
-      select: {
-        id: true,
-        plateNumber: true,
-        make: true,
-        model: true,
-        year: true,
-        truckSizeCategory: true,
-        capacity: true,
-        odometer: true,
-        status: true,
-        availabilityVersion: true,
-        garageId: true,
-        updatedAt: true,
-      },
+      select: fleetVehicleSelect,
     });
     if (!vehicle)
       throw new NotFoundException({
         code: 'VEHICLE_NOT_FOUND',
         message: 'Vehicle not found.',
       });
-    const expectedBackDates = await this.expectedBackDates([vehicle]);
+    const maintenanceDetails = await this.maintenanceDetails([vehicle]);
     return {
       ...vehicle,
-      expectedBackAt: expectedBackDates.get(vehicle.plateNumber) ?? null,
+      ...(maintenanceDetails.get(vehicle.plateNumber) ?? {
+        expectedBackAt: null,
+        statusReason: null,
+        statusSince: null,
+        statusRemarks: null,
+      }),
       isAssignable: vehicle.status === 'AVAILABLE',
     };
   }
@@ -180,7 +226,7 @@ export class FleetController {
     const garages = await this.prisma.garage.findMany({
       where: { isActive: true, deletedAt: null },
       orderBy: { name: 'asc' },
-      select: { id: true, name: true },
+      select: { id: true, name: true, address: true },
     });
     return { garages };
   }

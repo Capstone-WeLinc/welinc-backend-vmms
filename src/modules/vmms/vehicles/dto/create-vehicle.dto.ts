@@ -7,7 +7,10 @@ import {
   MaxLength,
   Min,
   Matches,
+  Validate,
+  ValidateIf,
 } from 'class-validator';
+import { IsVehicleDimensionsConstraint } from './vehicle-dimensions.validator';
 
 export class CreateVehicleDto {
   @IsString()
@@ -44,6 +47,14 @@ export class CreateVehicleDto {
   @MaxLength(50)
   @Matches(/^[\p{L}\p{M}\p{N} #,/._()&+’'-]+$/u)
   truckSizeCategory!: string;
+
+  @ValidateIf(
+    (_object, value) => value !== undefined && value !== null && value !== '',
+  )
+  @IsString()
+  @MaxLength(100)
+  @Validate(IsVehicleDimensionsConstraint)
+  dimensions?: string | null;
 
   @Type(() => Number)
   @IsInt()

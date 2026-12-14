@@ -81,6 +81,7 @@ type ScheduleInboxNotification = {
   title: string;
   message: string;
   type: 'info' | 'warning' | 'critical';
+  eventCode?: string;
   dedupeKeyPrefix: string;
 };
 
@@ -229,6 +230,9 @@ export class MaintenanceSchedulesService {
         message: notification.message,
         type: notification.type,
         category: 'MAINTENANCE',
+        ...(notification.eventCode
+          ? { eventCode: notification.eventCode }
+          : {}),
         actionType: 'MAINTENANCE_SCHEDULE',
         actionTargetId: scheduleId,
         dedupeKey: `${notification.dedupeKeyPrefix}:${recipientId}`,
@@ -301,6 +305,9 @@ export class MaintenanceSchedulesService {
         message: notification.message,
         type: notification.type,
         category: 'MAINTENANCE',
+        ...(notification.eventCode
+          ? { eventCode: notification.eventCode }
+          : {}),
         actionType: 'MAINTENANCE_SCHEDULE',
         actionTargetId: scheduleId,
         dedupeKey: `${notification.dedupeKeyPrefix}:${recipientId}`,
@@ -381,9 +388,58 @@ export class MaintenanceSchedulesService {
       workOrderProgress?: unknown;
     },
     actor?: ScheduleActor,
-    assignedItems?: Array<{ id: string; text: string }>,
+    assignedItems?: Array<{
+      id: string;
+      text: string;
+      instruction?: string | null;
+      expectedResult?: string | null;
+      requiresNote?: boolean;
+      requiresPhoto?: boolean;
+      measurementLabel?: string | null;
+      measurementUnit?: string | null;
+      measurementMinimum?: Prisma.Decimal | number | null;
+      measurementMaximum?: Prisma.Decimal | number | null;
+    }>,
   ): Record<string, unknown> {
     const progress = progressForClient(schedule, assignedItems);
+    const executionItems: unknown[] = Array.isArray(progress.executionItems)
+      ? progress.executionItems
+      : [];
+    if (executionItems.length && assignedItems?.length) {
+      const configured = new Map(assignedItems.map((item) => [item.id, item]));
+      progress.executionItems = executionItems.map((raw) => {
+        if (!isRecord(raw) || typeof raw.id !== 'string') return raw;
+        const item = configured.get(raw.id);
+        if (!item) return raw;
+        const measured = Number(raw.measurementValue);
+        const measurementOutOfRange = Boolean(
+          item.measurementLabel &&
+          Number.isFinite(measured) &&
+          ((item.measurementMinimum != null &&
+            measured < Number(item.measurementMinimum)) ||
+            (item.measurementMaximum != null &&
+              measured > Number(item.measurementMaximum))),
+        );
+        return {
+          ...raw,
+          instruction: item.instruction ?? '',
+          expectedResult: item.expectedResult ?? '',
+          requiresNote: item.requiresNote ?? false,
+          requiresPhoto: item.requiresPhoto ?? false,
+          measurementLabel: item.measurementLabel ?? null,
+          measurementUnit: item.measurementUnit ?? null,
+          measurementMinimum:
+            item.measurementMinimum == null
+              ? null
+              : Number(item.measurementMinimum),
+          measurementMaximum:
+            item.measurementMaximum == null
+              ? null
+              : Number(item.measurementMaximum),
+          measurementOutOfRange,
+        };
+      });
+    }
     if (this.canViewMaintenanceCosts(actor)) return progress;
 
     delete progress.laborCost;
@@ -919,7 +975,18 @@ export class MaintenanceSchedulesService {
               items: {
                 where: { deletedAt: null },
                 orderBy: { order: 'asc' },
-                select: { id: true, text: true },
+                select: {
+                  id: true,
+                  text: true,
+                  instruction: true,
+                  expectedResult: true,
+                  requiresNote: true,
+                  requiresPhoto: true,
+                  measurementLabel: true,
+                  measurementUnit: true,
+                  measurementMinimum: true,
+                  measurementMaximum: true,
+                },
               },
             },
           },
@@ -2833,8 +2900,7 @@ export class MaintenanceSchedulesService {
             : MaintenanceCancellationReviewStatus.REJECTED,
         reviewedById: actor.sub,
         reviewedByName: actor.name,
-        reviewReason:
-          decision === 'REJECT' ? (reason as string).trim() : null,
+        reviewReason: decision === 'REJECT' ? (reason as string).trim() : null,
         reviewedAt,
         activatedAt: decision === 'APPROVE' ? reviewedAt : null,
       };
@@ -3084,6 +3150,7 @@ export class MaintenanceSchedulesService {
     partDetails: unknown,
     requireCompleteLines = true,
     executionItems?: unknown,
+    additionalItemIds: readonly string[] = [],
   ): number {
     if (
       !partDetails ||
@@ -3102,6 +3169,7 @@ export class MaintenanceSchedulesService {
           ),
         )
       : null;
+    for (const itemId of additionalItemIds) changedItemIds?.add(itemId);
     const total = Object.entries(
       partDetails as Record<
         string,
@@ -3151,20 +3219,37 @@ export class MaintenanceSchedulesService {
         'No checklist is assigned. Ask Operations to assign a checklist before submitting.',
       );
     }
-    const assignedItems = accessible.checklistTemplateId
-      ? await this.prisma.checklistItem.findMany({
-          where: {
-            checklistTemplateId: accessible.checklistTemplateId,
-          },
-          select: {
-            id: true,
-            text: true,
-            requiresNote: true,
-            requiresPhoto: true,
-          },
-          orderBy: { order: 'asc' },
-        })
-      : undefined;
+    const assignedItems: AssignedChecklistItem[] | undefined =
+      accessible.checklistTemplateId
+        ? (
+            await this.prisma.checklistItem.findMany({
+              where: {
+                checklistTemplateId: accessible.checklistTemplateId,
+              },
+              select: {
+                id: true,
+                text: true,
+                requiresNote: true,
+                requiresPhoto: true,
+                measurementLabel: true,
+                measurementUnit: true,
+                measurementMinimum: true,
+                measurementMaximum: true,
+              },
+              orderBy: { order: 'asc' },
+            })
+          ).map((item) => ({
+            ...item,
+            measurementMinimum:
+              item.measurementMinimum == null
+                ? null
+                : Number(item.measurementMinimum),
+            measurementMaximum:
+              item.measurementMaximum == null
+                ? null
+                : Number(item.measurementMaximum),
+          }))
+        : undefined;
     const storedProgress = normalizeChecklistProgressIds(
       accessible.workOrderProgress,
       assignedItems,
@@ -3299,19 +3384,32 @@ export class MaintenanceSchedulesService {
             >,
           )
         : [];
-    const changedItems = Array.isArray(progressRecord.executionItems)
-      ? progressRecord.executionItems.filter(
-          (item): item is Record<string, unknown> =>
-            isRecord(item) && item.status === 'changed',
-        )
-      : [];
+    const returnedItemIds =
+      action === 'APPROVE' &&
+      Array.isArray(storedProgress.mechanicReturnedItemIds)
+        ? storedProgress.mechanicReturnedItemIds.filter(
+            (itemId): itemId is string => typeof itemId === 'string',
+          )
+        : [];
+    const requiredPartItemIds = new Set([
+      ...returnedItemIds,
+      ...(Array.isArray(progressRecord.executionItems)
+        ? progressRecord.executionItems.flatMap((item) =>
+            isRecord(item) &&
+            item.status === 'changed' &&
+            typeof item.id === 'string'
+              ? [item.id]
+              : [],
+          )
+        : []),
+    ]);
     const partDetailsById =
       progressRecord.partDetails &&
       typeof progressRecord.partDetails === 'object'
         ? (progressRecord.partDetails as Record<string, unknown>)
         : {};
-    const hasIncompleteParts = changedItems.some((item) => {
-      const entry = partDetailsById[String(item.id)];
+    const hasIncompleteParts = [...requiredPartItemIds].some((itemId) => {
+      const entry = partDetailsById[itemId];
       if (!isRecord(entry)) return true;
       const unitPrice = this.normalizeCostValue(entry.materialCost);
       return (
@@ -3327,6 +3425,7 @@ export class MaintenanceSchedulesService {
       progressRecord.partDetails,
       action === 'APPROVE',
       progressRecord.executionItems,
+      returnedItemIds,
     );
     const normalizedCosts = {
       partsCost:
@@ -3499,6 +3598,7 @@ export class MaintenanceSchedulesService {
               title: 'Work order awaiting review',
               message: `${workOrder} (${updated.vehicleId}) was submitted by ${updated.assignedMechanic} and is ready for Chief Mechanic inspection.`,
               type: 'info',
+              eventCode: 'WORK_ORDER_SUBMITTED',
               dedupeKeyPrefix: `work-order-submission:${updated.id}:${updated.updatedAt.getTime()}`,
             },
             updated.chiefMechanicId,
@@ -4153,9 +4253,6 @@ export class MaintenanceSchedulesService {
 
   private async resolveAssignedMechanic(data: CreateMaintenanceScheduleDto) {
     const name = this.getAssignedMechanic(data).trim();
-    if ((data.accountType ?? data.account_type) === AccountType.OUTSOURCED) {
-      return { assignedMechanic: name, assignedMechanicId: null };
-    }
     const users = await this.prisma.mechanic.findMany({
       where: {
         ...(data.assignedMechanicId

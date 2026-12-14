@@ -18,7 +18,7 @@ export class VmmsConfigService {
   async listGarages() {
     const garages = await this.prisma.garage.findMany({
       where: { isActive: true, deletedAt: null },
-      select: { id: true, name: true },
+      select: { id: true, name: true, address: true },
       orderBy: { name: 'asc' },
     });
 

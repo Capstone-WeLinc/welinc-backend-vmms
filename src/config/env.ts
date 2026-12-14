@@ -117,7 +117,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   }
   if ((parsed.data.SMTP_USER || smtpCredential) && !parsed.data.SMTP_HOST) {
     throw new Error(
-      'Environment check failed:\n  SMTP_HOST is required when SMTP credentials are configured',
+      'Environment check failed:\n  SMTP_HOST is required when SMTP credentials are configured. For the VMMS Brevo account, set SMTP_HOST=smtp-relay.brevo.com; to disable local email, leave SMTP_USER and SMTP_KEY/SMTP_PASS blank.',
     );
   }
   if (parsed.data.SMTP_HOST && (!parsed.data.SMTP_USER || !smtpCredential)) {

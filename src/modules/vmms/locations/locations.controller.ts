@@ -14,6 +14,7 @@ import { RolesGuard } from '../../../auth/guards/roles.guard';
 import { Roles } from '../../../auth/decorators/roles.decorator';
 import { UserRole } from '@prisma/client';
 import { LocationsService } from './locations.service';
+import { CreateGarageDto, UpdateGarageDto } from './dto/garage.dto';
 
 @Controller()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -33,7 +34,7 @@ export class LocationsController {
 
   @Roles(UserRole.ADMIN, UserRole.OPERATIONS)
   @Post('garages')
-  async createGarage(@Body() dto: { name: string }) {
+  async createGarage(@Body() dto: CreateGarageDto) {
     return this.locationsService.createGarage(dto);
   }
 
@@ -41,7 +42,7 @@ export class LocationsController {
   @Patch('garages/:id')
   async updateGarage(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: { name?: string; isActive?: boolean },
+    @Body() dto: UpdateGarageDto,
   ) {
     return this.locationsService.updateGarage(id, dto);
   }

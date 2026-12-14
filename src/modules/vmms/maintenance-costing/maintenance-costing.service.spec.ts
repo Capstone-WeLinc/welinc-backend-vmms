@@ -143,6 +143,52 @@ describe('MaintenanceCostingService', () => {
     });
   });
 
+  it('evaluates a monthly threshold month by month when the report spans a year', async () => {
+    const monthlySchedules = Array.from({ length: 12 }, (_, index) => ({
+      id: `work-${index}`,
+      workOrderNumber: `WO-${index}`,
+      vehicleId: 'ABC123',
+      title: 'Preventive Maintenance',
+      assignedMechanic: 'Mechanic One',
+      completedAt: new Date(
+        `2026-${String(index + 1).padStart(2, '0')}-15T04:00:00.000Z`,
+      ),
+      partsCost: null,
+      laborCost: null,
+      totalCost: { toNumber: () => 200000 },
+      workOrderProgress: null,
+    }));
+    prisma.maintenanceSchedule.findMany.mockResolvedValue(monthlySchedules);
+    prisma.maintenanceCostingSetting.findUnique.mockResolvedValue({
+      threshold: { toNumber: () => 300000 },
+      thresholdPeriod: 'MONTHLY',
+    });
+
+    const monthlyResult = await service.getDashboard(
+      '2026-01-01',
+      '2026-12-31',
+    );
+
+    expect(monthlyResult.totalMaintenanceCosts).toBe(2400000);
+    expect(monthlyResult.trucks[0]).toMatchObject({
+      effectiveThreshold: 300000,
+      effectiveThresholdPeriod: 'MONTHLY',
+      flagged: false,
+    });
+
+    prisma.maintenanceCostingSetting.findUnique.mockResolvedValue({
+      threshold: { toNumber: () => 300000 },
+      thresholdPeriod: 'ANNUAL',
+    });
+    const annualResult = await service.getDashboard('2026-01-01', '2026-12-31');
+
+    expect(annualResult.trucks[0]).toMatchObject({
+      effectiveThreshold: 300000,
+      effectiveThresholdPeriod: 'ANNUAL',
+      flagged: true,
+    });
+  });
+
   it('rejects an incomplete or reversed period', async () => {
     await expect(service.getDashboard('2026-05-01')).rejects.toBeInstanceOf(
       BadRequestException,
@@ -163,11 +209,13 @@ describe('MaintenanceCostingService', () => {
 
     const tx = {
       maintenanceCostingSetting: {
-        findUnique: jest
-          .fn()
-          .mockResolvedValue({ threshold: { toNumber: () => 500 } }),
+        findUnique: jest.fn().mockResolvedValue({
+          threshold: { toNumber: () => 500 },
+          thresholdPeriod: 'MONTHLY',
+        }),
         upsert: jest.fn().mockResolvedValue({
           threshold: { toNumber: () => 750 },
+          thresholdPeriod: 'ANNUAL',
           updatedAt: new Date('2026-06-01T00:00:00Z'),
         }),
       },
@@ -177,16 +225,19 @@ describe('MaintenanceCostingService', () => {
     };
     prisma.$transaction.mockImplementation(async (callback) => callback(tx));
 
-    const result = await service.updateThreshold(750, {
-      sub: 'admin-1',
-      email: 'admin@example.invalid',
-    });
+    const result = await service.updateThreshold(
+      750,
+      { sub: 'admin-1', email: 'admin@example.invalid' },
+      'ANNUAL',
+    );
 
     expect(result.threshold).toBe(750);
+    expect(result.period).toBe('ANNUAL');
     expect(tx.maintenanceCostingSetting.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'default' },
         update: expect.objectContaining({
+          thresholdPeriod: 'ANNUAL',
           updatedById: 'admin-1',
           updatedByEmail: 'admin@example.invalid',
         }),
@@ -197,6 +248,8 @@ describe('MaintenanceCostingService', () => {
         data: expect.objectContaining({
           actorId: 'admin-1',
           previousThreshold: { toNumber: expect.any(Function) },
+          previousThresholdPeriod: 'MONTHLY',
+          newThresholdPeriod: 'ANNUAL',
         }),
       }),
     );
@@ -246,9 +299,12 @@ describe('MaintenanceCostingService', () => {
       100,
     );
     expect(workbook.getWorksheet('Cost Summary')?.getCell('H7').value).toBe(
-      'Fleet default',
+      'MONTHLY',
     );
     expect(workbook.getWorksheet('Cost Summary')?.getCell('I7').value).toBe(
+      'Fleet default',
+    );
+    expect(workbook.getWorksheet('Cost Summary')?.getCell('J7').value).toBe(
       'Yes',
     );
     expect(workbook.getWorksheet('Cost Summary')?.getCell('A8').value).toBe(

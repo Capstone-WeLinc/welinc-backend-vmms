@@ -250,6 +250,7 @@ describe('inspection return workflow', () => {
       actor,
       assigned,
     );
+    expect(started.progress.mechanicReturnedItemIds).toEqual(['oil']);
     const resubmitted = applyWorkOrderWorkflow(
       {
         ...reviewSchedule,
@@ -257,7 +258,8 @@ describe('inspection return workflow', () => {
         workOrderProgress: started.progress,
         approvalStatus: MaintenanceApprovalStatus.UNVERIFIED,
       } as MaintenanceSchedule,
-      { executionItems: checked },
+      // A repair decision returns only the failed checklist item to the mechanic.
+      { executionItems: [checked[0]] },
       'SUBMIT',
       actor,
       assigned,
@@ -272,7 +274,6 @@ describe('inspection return workflow', () => {
       {
         inspectionItems: [
           { ...checked[0], status: 'notChecked', note: 'Work is incomplete.' },
-          { ...checked[1], status: 'pass' },
         ],
         inspectorRemarks: 'Finish the remaining maintenance before inspection.',
       },
@@ -319,6 +320,25 @@ describe('inspection return workflow', () => {
         ),
       ).toThrow('Add inspection remarks');
     }
+  });
+
+  it('allows a failed item to follow the normal return flow', () => {
+    const result = applyWorkOrderWorkflow(
+      reviewSchedule,
+      {
+        inspectionItems: [
+          { ...checked[0], status: 'fail', note: 'Needs another check.' },
+          { ...checked[1], status: 'notChecked' },
+        ],
+        inspectorRemarks: 'Finish the unchecked item before review.',
+      },
+      'RETURN',
+      chief,
+      assigned,
+    );
+
+    expect(result.progress.workflowStatus).toBe('Returned');
+    expect(result.progress.mechanicReturnedItemIds).toEqual(['brakes']);
   });
 
   it('does not allow approval when any item is Not Checked', () => {
@@ -482,6 +502,10 @@ describe('submission through MaintenanceSchedulesService', () => {
         text: true,
         requiresNote: true,
         requiresPhoto: true,
+        measurementLabel: true,
+        measurementUnit: true,
+        measurementMinimum: true,
+        measurementMaximum: true,
       },
       orderBy: { order: 'asc' },
     });

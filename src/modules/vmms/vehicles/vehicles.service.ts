@@ -173,6 +173,7 @@ export class VehiclesService {
       year: vehicle.year,
       engineType: vehicle.engineType,
       truckSizeCategory: vehicle.truckSizeCategory,
+      dimensions: vehicle.dimensions,
       capacity: vehicle.capacity,
       status: vehicle.status,
       odometer: vehicle.odometer,
@@ -347,6 +348,7 @@ export class VehiclesService {
             year: dto.year,
             engineType: dto.engineType.trim(),
             truckSizeCategory: dto.truckSizeCategory.trim(),
+            dimensions: dto.dimensions?.trim() || null,
             capacity: 0,
             odometer: dto.odometer,
             garageId: dto.garageId,
@@ -857,6 +859,9 @@ export class VehiclesService {
         ...(dto.truckSizeCategory !== undefined
           ? { truckSizeCategory: dto.truckSizeCategory.trim() }
           : {}),
+        ...(dto.dimensions !== undefined
+          ? { dimensions: dto.dimensions?.trim() || null }
+          : {}),
         ...(dto.capacity !== undefined ? { capacity: dto.capacity } : {}),
         ...(dto.garageId !== undefined ? { garageId: dto.garageId } : {}),
         ...(dto.status !== undefined ? { status: dto.status } : {}),
@@ -879,6 +884,7 @@ export class VehiclesService {
             year: true,
             engineType: true,
             truckSizeCategory: true,
+            dimensions: true,
             capacity: true,
             garageId: true,
             status: true,
