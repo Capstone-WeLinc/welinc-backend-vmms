@@ -706,6 +706,7 @@ model FuelAnomaly {
   notifiedDay1At   DateTime?               @map("notified_day_1_at") @db.Timestamptz(6)
   notifiedDay3At   DateTime?               @map("notified_day_3_at") @db.Timestamptz(6)
   notifiedDay7At   DateTime?               @map("notified_day_7_at") @db.Timestamptz(6)
+  notifiedLastFollowupAt DateTime?         @map("notified_last_followup_at") @db.Timestamptz(6)
   createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   fillUp           FuelFillUp              @relation(fields: [fillUpId], references: [id], onDelete: Restrict)
   vehicle          Vehicle                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)

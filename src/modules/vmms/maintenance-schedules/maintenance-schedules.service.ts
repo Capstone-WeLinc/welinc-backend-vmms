@@ -241,32 +241,6 @@ export class MaintenanceSchedulesService {
     });
   }
 
-  private async notifyScheduleUserBestEffort(
-    userId: string | null | undefined,
-    scheduleId: string,
-    notification: ScheduleInboxNotification,
-    chiefMechanicId?: string | null,
-    actorUserId?: string | null,
-    includeChiefMechanic = true,
-  ) {
-    try {
-      await this.notifyScheduleUser(
-        this.prisma,
-        userId,
-        scheduleId,
-        notification,
-        chiefMechanicId,
-        actorUserId,
-        includeChiefMechanic,
-      );
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      this.logger.warn(
-        `Could not create schedule review notification for ${scheduleId}: ${detail}`,
-      );
-    }
-  }
-
   private async notifyScheduleRoles(
     tx: Prisma.TransactionClient,
     roles: readonly string[],
@@ -1838,6 +1812,7 @@ export class MaintenanceSchedulesService {
             title: 'Schedule extension requested',
             message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name.trim()} requested more time. Operations will set a new due date if approved. Reason: ${reason}`,
             type: 'info',
+            eventCode: 'MAINTENANCE_EXTENSION_REQUESTED',
             dedupeKeyPrefix: `maintenance-extension:${request.id}:requested`,
           },
           schedule.chiefMechanicId,
@@ -2263,6 +2238,29 @@ export class MaintenanceSchedulesService {
           recordedAt: now,
         },
       });
+      await this.notifyScheduleUser(
+        tx,
+        request.actorId,
+        id,
+        {
+          eventCode:
+            decision === 'APPROVE'
+              ? 'MAINTENANCE_EXTENSION_APPROVED'
+              : 'MAINTENANCE_EXTENSION_REJECTED',
+          title:
+            decision === 'APPROVE'
+              ? 'Schedule extension approved'
+              : 'Schedule extension rejected',
+          message:
+            decision === 'APPROVE'
+              ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): Operations approved your extension and set the new due date to ${this.formatDateOnly(targetDueDate)}.`
+              : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule extension was rejected. Reason: ${reason}`,
+          type: decision === 'APPROVE' ? 'info' : 'warning',
+          dedupeKeyPrefix: `maintenance-extension:${request.id}:${decision.toLowerCase()}`,
+        },
+        schedule.chiefMechanicId,
+        actor.sub,
+      );
       return {
         response: {
           id: request.id,
@@ -2278,31 +2276,8 @@ export class MaintenanceSchedulesService {
           reviewReason: decision === 'REJECT' ? reason : null,
           reviewedAt: now.toISOString(),
         },
-        notification: {
-          userId: request.actorId,
-          chiefMechanicId: schedule.chiefMechanicId,
-          title:
-            decision === 'APPROVE'
-              ? 'Schedule extension approved'
-              : 'Schedule extension rejected',
-          message:
-            decision === 'APPROVE'
-              ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): Operations approved your extension and set the new due date to ${this.formatDateOnly(targetDueDate)}.`
-              : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule extension was rejected. Reason: ${reason}`,
-          type:
-            decision === 'APPROVE' ? ('info' as const) : ('warning' as const),
-          dedupeKeyPrefix: `maintenance-extension:${request.id}:${decision.toLowerCase()}`,
-        },
       };
     });
-
-    await this.notifyScheduleUserBestEffort(
-      result.notification.userId,
-      id,
-      result.notification,
-      result.notification.chiefMechanicId,
-      actor.sub,
-    );
     return result.response;
   }
 
@@ -2406,6 +2381,7 @@ export class MaintenanceSchedulesService {
           ['ADMIN'],
           id,
           {
+            eventCode: 'MAINTENANCE_CANCELLATION_REQUESTED',
             title: 'Schedule cancellation requested',
             message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested cancellation. Reason: ${reason.trim()}`,
             type: 'warning',
@@ -2564,36 +2540,56 @@ export class MaintenanceSchedulesService {
           'This cancellation request has already been reviewed.',
         );
 
+      const notifications = [
+        {
+          userId: request.actorId,
+          chiefMechanicId: schedule.chiefMechanicId,
+          eventCode: isMaintenanceLogVoid
+            ? decision === 'APPROVE'
+              ? 'MAINTENANCE_LOG_VOID_APPROVED'
+              : 'MAINTENANCE_LOG_VOID_REJECTED'
+            : decision === 'APPROVE'
+              ? 'MAINTENANCE_CANCELLATION_APPROVED'
+              : 'MAINTENANCE_CANCELLATION_REJECTED',
+          title: isMaintenanceLogVoid
+            ? `Maintenance log void ${decision === 'APPROVE' ? 'approved' : 'rejected'}`
+            : `Schedule cancellation ${decision === 'APPROVE' ? 'approved' : 'rejected'}`,
+          message: isMaintenanceLogVoid
+            ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your maintenance-log void request was ${decision.toLowerCase()}${decision === 'REJECT' ? `. Reason: ${(reason as string).trim()}` : '.'}`
+            : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule cancellation request was ${decision.toLowerCase()}${decision === 'REJECT' ? `. Reason: ${(reason as string).trim()}` : '.'}`,
+          type:
+            decision === 'APPROVE' ? ('info' as const) : ('warning' as const),
+          dedupeKeyPrefix: `maintenance-cancellation:${request.id}:${decision.toLowerCase()}`,
+          includeChiefMechanic: true,
+        },
+        ...(!isMaintenanceLogVoid && decision === 'APPROVE'
+          ? [
+              {
+                userId: schedule.assignedMechanicId,
+                chiefMechanicId: schedule.chiefMechanicId,
+                eventCode: 'MAINTENANCE_WORK_ORDER_CANCELLED',
+                title: 'Assigned work order cancelled',
+                message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your assigned work order was cancelled after Operations' request was approved.`,
+                type: 'warning' as const,
+                dedupeKeyPrefix: `maintenance-cancellation:${request.id}:mechanic-cancelled`,
+                includeChiefMechanic: false,
+              },
+            ]
+          : []),
+      ];
+      for (const notification of notifications) {
+        await this.notifyScheduleUser(
+          tx,
+          notification.userId,
+          id,
+          notification,
+          notification.chiefMechanicId,
+          actor.sub,
+          notification.includeChiefMechanic,
+        );
+      }
+
       return {
-        notifications: [
-          {
-            userId: request.actorId,
-            chiefMechanicId: schedule.chiefMechanicId,
-            title: isMaintenanceLogVoid
-              ? `Maintenance log void ${decision === 'APPROVE' ? 'approved' : 'rejected'}`
-              : `Schedule cancellation ${decision === 'APPROVE' ? 'approved' : 'rejected'}`,
-            message: isMaintenanceLogVoid
-              ? `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your maintenance-log void request was ${decision.toLowerCase()}${decision === 'REJECT' ? `. Reason: ${(reason as string).trim()}` : '.'}`
-              : `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your schedule cancellation request was ${decision.toLowerCase()}${decision === 'REJECT' ? `. Reason: ${(reason as string).trim()}` : '.'}`,
-            type:
-              decision === 'APPROVE' ? ('info' as const) : ('warning' as const),
-            dedupeKeyPrefix: `maintenance-cancellation:${request.id}:${decision.toLowerCase()}`,
-            includeChiefMechanic: true,
-          },
-          ...(!isMaintenanceLogVoid && decision === 'APPROVE'
-            ? [
-                {
-                  userId: schedule.assignedMechanicId,
-                  chiefMechanicId: schedule.chiefMechanicId,
-                  title: 'Assigned work order cancelled',
-                  message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): your assigned work order was cancelled after Operations' request was approved.`,
-                  type: 'warning' as const,
-                  dedupeKeyPrefix: `maintenance-cancellation:${request.id}:mechanic-cancelled`,
-                  includeChiefMechanic: false,
-                },
-              ]
-            : []),
-        ],
         id,
         vehicleId:
           isMaintenanceLogVoid && decision === 'APPROVE'
@@ -2609,16 +2605,6 @@ export class MaintenanceSchedulesService {
         }),
       };
     });
-    for (const notification of result.notifications) {
-      await this.notifyScheduleUserBestEffort(
-        notification.userId,
-        id,
-        notification,
-        notification.chiefMechanicId,
-        actor.sub,
-        notification.includeChiefMechanic,
-      );
-    }
     if (result.vehicleId)
       await this.syncVehicleStatus(
         result.vehicleId,
@@ -2778,6 +2764,7 @@ export class MaintenanceSchedulesService {
         ['ADMIN'],
         id,
         {
+          eventCode: 'MAINTENANCE_LOG_UNLOCK_REQUESTED',
           title: 'Maintenance log unlock requested',
           message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested permission to edit the closed log. Reason: ${reason.trim()}`,
           type: 'warning',
@@ -2880,6 +2867,10 @@ export class MaintenanceSchedulesService {
         pending.actorId,
         id,
         {
+          eventCode:
+            decision === 'APPROVE'
+              ? 'MAINTENANCE_LOG_UNLOCK_APPROVED'
+              : 'MAINTENANCE_LOG_UNLOCK_REJECTED',
           title: `Maintenance log unlock ${decision === 'APPROVE' ? 'approved' : 'rejected'}`,
           message:
             decision === 'APPROVE'
@@ -3637,6 +3628,7 @@ export class MaintenanceSchedulesService {
                       : 'Work order returned for correction',
               message: `${workOrder} (${updated.vehicleId}) was ${decisionLabel} by the Chief Mechanic.${inspectorRemarks ? ` Remarks: ${inspectorRemarks}` : ''}`,
               type: action === 'APPROVE' ? 'info' : 'warning',
+              eventCode: 'WORK_ORDER_REVIEW_DECISION',
               dedupeKeyPrefix: `work-order-review:${updated.id}:${action.toLowerCase()}:${updated.updatedAt.getTime()}`,
             },
             updated.chiefMechanicId,
@@ -3862,6 +3854,7 @@ export class MaintenanceSchedulesService {
           ['ADMIN'],
           id,
           {
+            eventCode: 'MAINTENANCE_LOG_VOID_REQUESTED',
             title: 'Maintenance log void requested',
             message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name} requested to void the completed log. Reason: ${reason.trim()}`,
             type: 'warning',
