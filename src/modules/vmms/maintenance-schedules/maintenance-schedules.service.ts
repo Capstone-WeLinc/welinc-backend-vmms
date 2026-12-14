@@ -1838,6 +1838,7 @@ export class MaintenanceSchedulesService {
             title: 'Schedule extension requested',
             message: `${schedule.workOrderNumber || schedule.title} (${schedule.vehicleId}): ${actor.name.trim()} requested more time. Operations will set a new due date if approved. Reason: ${reason}`,
             type: 'info',
+            eventCode: 'MAINTENANCE_EXTENSION_REQUESTED',
             dedupeKeyPrefix: `maintenance-extension:${request.id}:requested`,
           },
           schedule.chiefMechanicId,
@@ -2281,6 +2282,10 @@ export class MaintenanceSchedulesService {
         notification: {
           userId: request.actorId,
           chiefMechanicId: schedule.chiefMechanicId,
+          eventCode:
+            decision === 'APPROVE'
+              ? 'MAINTENANCE_EXTENSION_APPROVED'
+              : 'MAINTENANCE_EXTENSION_REJECTED',
           title:
             decision === 'APPROVE'
               ? 'Schedule extension approved'
