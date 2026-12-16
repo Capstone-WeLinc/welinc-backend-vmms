@@ -219,7 +219,7 @@ describe('scheduling HTTP permissions', () => {
       .send(body)
       .expect(403);
   });
-  it('allows Operations to request a reasoned log void but denies Admin on the Operations void endpoint', async () => {
+  it('allows Operations and Admin to request a reasoned log void', async () => {
     const id = '00000000-0000-4000-8000-000000000003';
     const path = `/maintenance-schedules/${id}/void-log`;
     const reason = 'Duplicate sample record';
@@ -238,7 +238,12 @@ describe('scheduling HTTP permissions', () => {
       .post(path)
       .set('Authorization', `Bearer ${token([vmms(UserRole.ADMIN)])}`)
       .send({ reason })
-      .expect(403);
+      .expect(201);
+    expect(service.voidMaintenanceLog).toHaveBeenCalledWith(
+      id,
+      reason,
+      expect.objectContaining({ roles: [vmms(UserRole.ADMIN)] }),
+    );
   });
   describe.each([UserRole.ADMIN, UserRole.CHIEF_MECHANIC, UserRole.MECHANIC])(
     '%s scheduling writes',

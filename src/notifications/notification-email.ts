@@ -3,6 +3,7 @@ type NotificationEmailContent = {
   category: string;
   title: string;
   message: string;
+  actionUrl?: string;
 };
 
 type Tone = 'info' | 'success' | 'warning' | 'danger';
@@ -59,6 +60,9 @@ export function buildNotificationEmailHtml(
     `${notification.title}. ${notification.message}`,
   );
   const tone = TONES[toneFor(notification.eventCode)];
+  const action = notification.actionUrl
+    ? `<a href="${escapeHtml(notification.actionUrl)}" style="display:inline-block;padding:11px 18px;background:${BRAND.navy};border-radius:8px;color:#ffffff;font-size:14px;font-weight:bold;text-decoration:none;">Open related VMMS record</a>`
+    : 'Open VMMS to review this notification.';
 
   return `<!doctype html>
 <html lang="en">
@@ -78,7 +82,7 @@ export function buildNotificationEmailHtml(
           <span style="display:inline-block;padding:4px 12px;border:1px solid ${tone.border};background:${tone.background};color:${tone.color};border-radius:999px;font-size:11px;font-weight:bold;letter-spacing:0.6px;text-transform:uppercase;">${category}</span>
           <h1 style="margin:14px 0 18px;color:${BRAND.ink};font-size:22px;line-height:1.3;">${title}</h1>
           <p style="margin:0 0 20px;color:${BRAND.ink};font-size:15px;line-height:1.6;white-space:pre-line;">${message}</p>
-          <p style="margin:0;padding:12px 16px;background:${BRAND.panel};border-left:3px solid ${BRAND.gold};color:${BRAND.ink};font-size:14px;line-height:1.6;">Open VMMS to review this notification.</p>
+          <p style="margin:0;padding:12px 16px;background:${BRAND.panel};border-left:3px solid ${BRAND.gold};color:${BRAND.ink};font-size:14px;line-height:1.6;">${action}</p>
         </td></tr>
         <tr><td style="font-family:Arial,'Helvetica Neue',Helvetica,sans-serif;padding:16px 28px;background:${BRAND.panel};border-top:1px solid ${BRAND.border};color:${BRAND.muted};font-size:12px;line-height:1.5;">This is an automated notification from VMMS. Notification preferences are managed in your VMMS Profile.</td></tr>
       </table>

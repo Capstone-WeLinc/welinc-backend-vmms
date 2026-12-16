@@ -28,6 +28,12 @@ describe('Business audit API authorization', () => {
     maintenanceScheduleCancellation: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    maintenanceScheduleExtensionAudit: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    maintenanceScheduleRescheduleAudit: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     maintenanceCostingThresholdAudit: {
       findMany: jest.fn().mockResolvedValue([]),
     },
@@ -41,6 +47,8 @@ describe('Business audit API authorization', () => {
     prisma.vehicleAuditLog.findMany,
     prisma.fuelAuditLog.findMany,
     prisma.maintenanceScheduleCancellation.findMany,
+    prisma.maintenanceScheduleExtensionAudit.findMany,
+    prisma.maintenanceScheduleRescheduleAudit.findMany,
     prisma.maintenanceCostingThresholdAudit.findMany,
     prisma.maintenanceCostingExportAudit.findMany,
     prisma.maintenanceLogEditUnlock.findMany,

@@ -1,8 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
 import { MailService } from '../shared/mail.service';
 import { PrismaService } from '../shared/prisma.service';
+import type { Env } from '../config/env';
 import { buildNotificationEmailHtml } from './notification-email';
 
 const requiredEvents = new Set([
@@ -52,6 +54,12 @@ const inAppOnlyEvents = new Set([
   'MAINTENANCE_LOG_UNLOCK_APPROVED',
   'MAINTENANCE_LOG_UNLOCK_REJECTED',
 ]);
+const webReviewEmailEvents = new Set([
+  ...inAppOnlyEvents,
+  'FUEL_LOG_CHANGE_REQUESTED',
+  'FUEL_LOG_CHANGE_APPROVED',
+  'FUEL_LOG_CHANGE_REJECTED',
+]);
 
 const MAX_ATTEMPTS = 8;
 const DELIVERY_LEASE_MS = 60_000;
@@ -77,6 +85,7 @@ export class NotificationDeliveryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   @Cron('*/5 * * * * *', { waitForCompletion: true })
@@ -147,6 +156,8 @@ export class NotificationDeliveryService {
       const channels: string[] = [];
       if (requiredEvents.has(eventCode)) {
         channels.push('EMAIL', 'PUSH');
+      } else if (webReviewEmailEvents.has(eventCode)) {
+        if (prefs?.webReviewEmail === true) channels.push('EMAIL');
       } else {
         const optionalKey =
           optionalEvents[eventCode as keyof typeof optionalEvents];
@@ -158,6 +169,7 @@ export class NotificationDeliveryService {
       if (
         !requiredEvents.has(eventCode) &&
         !optionalEvents[eventCode as keyof typeof optionalEvents] &&
+        !webReviewEmailEvents.has(eventCode) &&
         !inAppOnlyEvents.has(eventCode)
       ) {
         this.logger.warn(
@@ -321,12 +333,36 @@ export class NotificationDeliveryService {
     ) {
       throw new Error('Recipient email is unavailable.');
     }
+    const actionUrl = this.notificationActionUrl(notification);
     await this.mail.sendMailRequired({
       to: person.email,
       subject: `[VMMS] ${notification.title}`,
-      text: `${notification.title}\n\n${notification.message}\n\nOpen VMMS to review this notification.`,
-      html: buildNotificationEmailHtml(notification),
+      text: `${notification.title}\n\n${notification.message}\n\n${actionUrl ? `Open related VMMS record: ${actionUrl}` : 'Open VMMS to review this notification.'}`,
+      html: buildNotificationEmailHtml({ ...notification, actionUrl }),
     });
+  }
+
+  private notificationActionUrl(notification: {
+    eventCode: string | null;
+    actionType: string | null;
+    actionTargetId: string | null;
+  }) {
+    if (!notification.actionTargetId) return undefined;
+    const baseUrl = this.config.get('WEB_APP_URL').replace(/\/$/, '');
+    if (notification.actionType === 'FUEL_MANAGEMENT') {
+      const params = new URLSearchParams({
+        period: 'all',
+        record: notification.actionTargetId,
+      });
+      return `${baseUrl}/fuel-management?${params.toString()}`;
+    }
+    if (
+      notification.actionType === 'MAINTENANCE_SCHEDULE' &&
+      notification.eventCode?.startsWith('MAINTENANCE_LOG_')
+    ) {
+      return `${baseUrl}/maintenance-logs/${encodeURIComponent(notification.actionTargetId)}`;
+    }
+    return undefined;
   }
 
   private async sendPush(

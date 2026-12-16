@@ -77,16 +77,11 @@ describe('Maintenance-log void and delete permissions', () => {
     expect(prisma.maintenanceSchedule.update).not.toHaveBeenCalled();
   });
 
-  it('allows active Admin to soft-delete a maintenance log', async () => {
-    await expect(service.remove('log-1', admin)).resolves.toEqual({
-      success: true,
-    });
-    expect(prisma.maintenanceSchedule.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'log-1', deletedAt: null },
-        data: { deletedAt: expect.any(Date) },
-      }),
+  it('prevents Admin from deleting a maintenance log and directs them to void it', async () => {
+    await expect(service.remove('log-1', admin)).rejects.toThrow(
+      'Maintenance logs cannot be deleted. Submit a void request instead.',
     );
+    expect(prisma.maintenanceSchedule.update).not.toHaveBeenCalled();
   });
 
   it('denies Operations schedule deactivation and directs them to the cancellation request flow', async () => {
@@ -238,10 +233,23 @@ describe('Maintenance-log void and delete permissions', () => {
     },
   );
 
-  it('does not let Admin use Operations void and refuses schedules without a persisted log number', async () => {
+  it('allows Admin to submit a void request and refuses schedules without a persisted log number', async () => {
     await expect(
       service.voidMaintenanceLog('log-1', 'Duplicate', admin),
-    ).rejects.toMatchObject({ status: 403 });
+    ).resolves.toMatchObject({
+      id: 'log-1',
+      status: MaintenanceStatus.COMPLETED,
+      cancellations: [expect.objectContaining({ reviewStatus: 'PENDING' })],
+    });
+    expect(prisma.maintenanceScheduleCancellation.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          actorRole: 'ADMIN',
+          reviewStatus: 'PENDING',
+        }),
+      }),
+    );
+    expect(prisma.maintenanceSchedule.updateMany).not.toHaveBeenCalled();
     prisma.maintenanceSchedule.findFirst.mockResolvedValue({
       id: 'schedule-1',
       status: MaintenanceStatus.UPCOMING,
