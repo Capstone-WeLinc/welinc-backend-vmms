@@ -22,6 +22,7 @@ describe('Fuel baseline and void API behavior', () => {
   const anomalies: any[] = [];
   const attachments: any[] = [];
   const auditRows: any[] = [];
+  const changeRequests: any[] = [];
   const storedBlobs = new Map<string, Buffer>();
   const blobStorage = {
     put: jest.fn(async (key: string, body: Buffer) => {
@@ -79,6 +80,12 @@ describe('Fuel baseline and void API behavior', () => {
     return limits.length ? Math.max(...limits) : Number.MAX_SAFE_INTEGER;
   };
   const prisma: any = {
+    vmmsPerson: {
+      findMany: jest.fn(() => Promise.resolve([])),
+    },
+    notification: {
+      createMany: jest.fn(() => Promise.resolve({ count: 0 })),
+    },
     user: {
       findFirst: jest.fn(({ where }: any) =>
         Promise.resolve(where.id === actor.sub ? actor : null),
@@ -169,6 +176,31 @@ describe('Fuel baseline and void API behavior', () => {
         Promise.resolve(fillUps.find((row) => row.id === where.id)),
       ),
     },
+    fuelChangeRequest: {
+      findFirst: jest.fn(({ where }: any) =>
+        Promise.resolve(changeRequests.find((row) =>
+          (!where.id || row.id === where.id) &&
+          (!where.fillUpId || row.fillUpId === where.fillUpId) &&
+          (!where.kind || row.kind === where.kind) &&
+          (!where.reviewStatus || row.reviewStatus === where.reviewStatus) &&
+          (where.consumedAt !== null || row.consumedAt == null),
+        ) ?? null),
+      ),
+      create: jest.fn(({ data }: any) => {
+        const row = { id: `change-${nextId++}`, ...data, reviewStatus: 'PENDING', createdAt: new Date() };
+        changeRequests.push(row);
+        return Promise.resolve(row);
+      }),
+      updateMany: jest.fn(({ where, data }: any) => {
+        const row = changeRequests.find((entry) =>
+          entry.id === where.id &&
+          (!where.fillUpId || entry.fillUpId === where.fillUpId) &&
+          (!where.reviewStatus || entry.reviewStatus === where.reviewStatus),
+        );
+        if (row) Object.assign(row, data);
+        return Promise.resolve({ count: row ? 1 : 0 });
+      }),
+    },
     fuelAnomaly: {
       findMany: jest.fn(() => Promise.resolve(anomalies)),
       findUnique: jest.fn(({ where }: any) =>
@@ -178,7 +210,7 @@ describe('Fuel baseline and void API behavior', () => {
       ),
       updateMany: jest.fn(({ where, data }: any) => {
         const anomaly = anomalies.find((item) => {
-          if (item.id !== where.id || item.status !== where.status)
+          if ((where.id && item.id !== where.id) || (where.fillUpId && item.fillUpId !== where.fillUpId) || (where.status && item.status !== where.status))
             return false;
           if (where.acknowledgedAt === null && item.acknowledgedAt !== null)
             return false;
@@ -211,6 +243,7 @@ describe('Fuel baseline and void API behavior', () => {
         return Promise.resolve(data);
       }),
     },
+    $queryRaw: jest.fn(),
     $transaction: jest.fn((callback: (tx: any) => unknown) => callback(prisma)),
   };
 
@@ -266,6 +299,7 @@ describe('Fuel baseline and void API behavior', () => {
     anomalies.length = 0;
     attachments.length = 0;
     auditRows.length = 0;
+    changeRequests.length = 0;
     storedBlobs.clear();
     nextId = 1;
     jest.clearAllMocks();
@@ -324,7 +358,7 @@ describe('Fuel baseline and void API behavior', () => {
     });
   });
 
-  it('retains a voided full-tank entry in history but excludes it from efficiency and report totals', async () => {
+  it('requires Admin approval before a fuel void changes history and report totals', async () => {
     fillUps.push(
       makeRow('full-1', 1000, 40),
       makeRow('full-2', 2000, 30),
@@ -332,8 +366,18 @@ describe('Fuel baseline and void API behavior', () => {
       makeRow('full-4', 4000, 10),
     );
 
-    await auth('post', `/fuel/${voidedFillUpId}/void`)
+    const requestResponse = await auth('post', `/fuel/${voidedFillUpId}/void`)
       .send({ reason: 'Duplicate receipt' })
+      .expect(201);
+
+    const pendingHistory = await auth('get', '/fuel').expect(200);
+    expect(pendingHistory.body.find((row: any) => row.id === voidedFillUpId))
+      .toMatchObject({ isVoided: false });
+
+    const requesterId = actor.sub;
+    asRole(UserRole.ADMIN);
+    await auth('post', `/fuel/${voidedFillUpId}/change-requests/${requestResponse.body.id}/review`)
+      .send({ decision: 'APPROVE' })
       .expect(201);
 
     const history = await auth('get', '/fuel').expect(200);
@@ -345,9 +389,10 @@ describe('Fuel baseline and void API behavior', () => {
     expect(latestEntry.efficiency).toBe(20);
     expect(auditRows).toContainEqual(
       expect.objectContaining({
-        action: 'VOIDED',
+        action: 'VOID_APPROVED',
         reason: 'Duplicate receipt',
         actorId: actor.sub,
+        details: expect.objectContaining({ requesterId }),
       }),
     );
 
@@ -386,7 +431,7 @@ describe('Fuel baseline and void API behavior', () => {
       .expect(403);
     await auth('post', `/fuel/${voidedFillUpId}/void`)
       .send({ reason: 'Duplicate' })
-      .expect(403);
+      .expect(404);
     await auth('patch', `/fuel/anomalies/${voidedFillUpId}`)
       .send({ note: 'Resolved' })
       .expect(403);

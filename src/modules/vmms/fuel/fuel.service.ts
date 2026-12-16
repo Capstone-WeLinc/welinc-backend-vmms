@@ -20,7 +20,10 @@ import {
 import type {
   FuelExportDto,
   FuelFillUpDto,
+  FuelChangeRequestDto,
+  ReviewFuelChangeRequestDto,
   FuelReportExportFiltersDto,
+  UpdateFuelFillUpDto,
   UpdateFuelStationDto,
 } from './fuel.dto';
 import { computeFuelEfficiency, isFuelEfficiencyAnomaly } from './fuel-math';
@@ -44,6 +47,7 @@ const includeFuel = {
   station: true,
   anomaly: true,
   receipt: true,
+  changeRequests: { orderBy: { createdAt: 'desc' as const } },
 } as const;
 type FuelTransaction = Prisma.TransactionClient | PrismaService;
 type FuelEntry = Prisma.FuelFillUpGetPayload<{ include: typeof includeFuel }>;
@@ -263,6 +267,65 @@ export class FuelService {
       throw new ForbiddenException(
         'You do not have access to this fuel action.',
       );
+  }
+
+  private async notifyFuelAdmins(
+    tx: Prisma.TransactionClient,
+    fillUpId: string,
+    actorId: string,
+    event: { title: string; message: string; eventCode: string; type: string; dedupeKey: string },
+  ) {
+    const people = await tx.vmmsPerson.findMany({
+      where: {
+        isActive: true,
+        deleted: false,
+        erased: false,
+        roles: { has: 'ADMIN' },
+      },
+      select: { authUserId: true, roles: true, temporaryRoles: true },
+    });
+    const recipients = people.filter(
+      (person) => person.roles.includes('ADMIN') &&
+        !person.temporaryRoles.includes('ADMIN') &&
+        person.authUserId !== actorId,
+    );
+    if (!recipients.length) return;
+    await tx.notification.createMany({
+      data: recipients.map((person) => ({
+        userId: person.authUserId,
+        title: event.title,
+        message: event.message,
+        type: event.type,
+        category: 'FUEL',
+        eventCode: event.eventCode,
+        actionType: 'FUEL_MANAGEMENT',
+        actionTargetId: fillUpId,
+        dedupeKey: `${event.dedupeKey}:${person.authUserId}`,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  private async notifyFuelUser(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    fillUpId: string,
+    event: { title: string; message: string; eventCode: string; type: string; dedupeKey: string },
+  ) {
+    await tx.notification.createMany({
+      data: [{
+        userId,
+        title: event.title,
+        message: event.message,
+        type: event.type,
+        category: 'FUEL',
+        eventCode: event.eventCode,
+        actionType: 'FUEL_MANAGEMENT',
+        actionTargetId: fillUpId,
+        dedupeKey: `${event.dedupeKey}:${userId}`,
+      }],
+      skipDuplicates: true,
+    });
   }
 
   private async currentAnomalyThreshold(
@@ -1108,6 +1171,7 @@ export class FuelService {
     dto: FuelFillUpDto,
     latestByOdometer: { odometer: number } | null,
     masterOdometer: number,
+    excludeId?: string,
   ) {
     const date = new Date(`${dto.date}T00:00:00.000Z`);
     if (dto.date === currentFuelDate()) {
@@ -1120,12 +1184,22 @@ export class FuelService {
     }
     const [previous, next] = await Promise.all([
       this.prisma.fuelFillUp.findFirst({
-        where: { vehicleId, isVoided: false, entryDate: { lt: date } },
+        where: {
+          vehicleId,
+          isVoided: false,
+          entryDate: { lt: date },
+          ...(excludeId ? { id: { not: excludeId } } : {}),
+        },
         orderBy: [{ entryDate: 'desc' }, { odometer: 'desc' }],
         select: { odometer: true },
       }),
       this.prisma.fuelFillUp.findFirst({
-        where: { vehicleId, isVoided: false, entryDate: { gt: date } },
+        where: {
+          vehicleId,
+          isVoided: false,
+          entryDate: { gt: date },
+          ...(excludeId ? { id: { not: excludeId } } : {}),
+        },
         orderBy: [{ entryDate: 'asc' }, { odometer: 'asc' }],
         select: { odometer: true },
       }),
@@ -1179,23 +1253,63 @@ export class FuelService {
   }
 
   async void(id: string, reason: string, actor: FuelActor) {
-    this.require(actor, 'OPERATIONS');
+    return this.requestVoid(id, reason, actor);
+  }
+
+  async requestVoid(id: string, reason: string, actor: FuelActor) {
+    this.require(actor, 'OPERATIONS', 'ADMIN');
     const cleanReason = reason.trim();
-    if (!cleanReason)
+    if (!cleanReason || cleanReason.length > 2000)
       throw new BadRequestException(
-        'A reason is required to void a fuel entry.',
+        'A void reason of 1 to 2000 characters is required.',
       );
-    const entry = await this.prisma.fuelFillUp.findUnique({ where: { id } });
-    if (!entry) throw new NotFoundException('Fuel entry not found.');
-    if (entry.isVoided) return { ...entry, isVoided: true };
-    await this.prisma.$transaction(async (tx) => {
-      await tx.fuelFillUp.update({
+    const actorRole = actor.roles.some(
+      (role) => role.system === 'VMMS' && role.role === 'ADMIN',
+    )
+      ? 'ADMIN'
+      : 'OPERATIONS';
+    const request = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM fuel_fill_ups WHERE id = ${id}::uuid FOR UPDATE`;
+      const entry = await tx.fuelFillUp.findUnique({
         where: { id },
+        include: { vehicle: { select: { plateNumber: true } } },
+      });
+      if (!entry) throw new NotFoundException('Fuel entry not found.');
+      if (entry.isVoided)
+        throw new ConflictException('This fuel entry is already voided.');
+      const activeEdit = await tx.fuelChangeRequest.findFirst({
+        where: {
+          fillUpId: id,
+          kind: 'EDIT',
+          consumedAt: null,
+          OR: [
+            { reviewStatus: 'PENDING' },
+            {
+              reviewStatus: 'APPROVED',
+              activatedAt: { gt: new Date(Date.now() - 15 * 60 * 1000) },
+            },
+          ],
+        },
+      });
+      if (activeEdit)
+        throw new ConflictException(
+          'A fuel edit request or edit window is active; resolve it before requesting a void.',
+        );
+      const pending = await tx.fuelChangeRequest.findFirst({
+        where: { fillUpId: id, kind: 'VOID', reviewStatus: 'PENDING' },
+      });
+      if (pending)
+        throw new ConflictException(
+          'A fuel void request is already awaiting Admin review.',
+        );
+      const created = await tx.fuelChangeRequest.create({
         data: {
-          isVoided: true,
-          voidReason: cleanReason,
-          voidedById: actor.sub,
-          voidedAt: new Date(),
+          fillUpId: id,
+          kind: 'VOID',
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          actorRole,
+          reason: cleanReason,
         },
       });
       await tx.fuelAuditLog.create({
@@ -1203,23 +1317,389 @@ export class FuelService {
           fillUpId: id,
           actorId: actor.sub,
           actorEmail: actor.email,
-          action: 'VOIDED',
+          action: 'VOID_REQUESTED',
           reason: cleanReason,
+          details: { requestId: created.id, actorRole },
         },
       });
-      await tx.fuelAnomaly.updateMany({
-        where: { fillUpId: id, status: 'OPEN' },
-        data: {
-          status: 'RESOLVED',
-          resolvedAt: new Date(),
-          resolvedById: actor.sub,
-        },
+      await this.notifyFuelAdmins(tx, id, actor.sub, {
+        title: `Fuel log ${created.kind.toLowerCase()} request`,
+        message: `${entry.vehicle.plateNumber} (${entry.entryDate.toISOString().slice(0, 10)}): ${actor.email} requested to ${created.kind.toLowerCase()} this fill-up. Reason: ${cleanReason}`,
+        eventCode: 'FUEL_LOG_CHANGE_REQUESTED',
+        type: 'warning',
+        dedupeKey: `fuel-change-request:${created.id}:requested`,
       });
+      return created;
     });
-    return this.prisma.fuelFillUp.findUniqueOrThrow({
+    return request;
+  }
+
+  async requestEdit(id: string, body: FuelChangeRequestDto, actor: FuelActor) {
+    this.require(actor, 'OPERATIONS');
+    const reason = body.reason.trim();
+    if (!reason)
+      throw new BadRequestException(
+        'An edit reason of 1 to 2000 characters is required.',
+      );
+    const request = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM fuel_fill_ups WHERE id = ${id}::uuid FOR UPDATE`;
+      const entry = await tx.fuelFillUp.findUnique({
+        where: { id },
+        include: { vehicle: { select: { plateNumber: true } } },
+      });
+      if (!entry) throw new NotFoundException('Fuel entry not found.');
+      if (entry.isVoided)
+        throw new ConflictException('A voided fuel entry cannot be edited.');
+      const active = await tx.fuelChangeRequest.findFirst({
+        where: {
+          fillUpId: id,
+          kind: 'EDIT',
+          consumedAt: null,
+          OR: [
+            { reviewStatus: 'PENDING' },
+            {
+              reviewStatus: 'APPROVED',
+              activatedAt: { gt: new Date(Date.now() - 15 * 60 * 1000) },
+            },
+          ],
+        },
+      });
+      if (active)
+        throw new ConflictException(
+          'This fuel entry already has a pending request or active edit window.',
+        );
+      const pendingVoid = await tx.fuelChangeRequest.findFirst({
+        where: { fillUpId: id, kind: 'VOID', reviewStatus: 'PENDING' },
+      });
+      if (pendingVoid)
+        throw new ConflictException(
+          'A fuel void request is awaiting review; resolve it before requesting an edit.',
+        );
+      const request = await tx.fuelChangeRequest.create({
+        data: {
+          fillUpId: id,
+          kind: 'EDIT',
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          actorRole: 'OPERATIONS',
+          reason,
+        },
+      });
+      await tx.fuelAuditLog.create({
+        data: {
+          fillUpId: id,
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          action: 'EDIT_REQUESTED',
+          reason,
+          details: { requestId: request.id },
+        },
+      });
+      await this.notifyFuelAdmins(tx, id, actor.sub, {
+        title: 'Fuel log edit request',
+        message: `${entry.vehicle.plateNumber} (${entry.entryDate.toISOString().slice(0, 10)}): ${actor.email} requested to edit this fill-up. Reason: ${reason}`,
+        eventCode: 'FUEL_LOG_CHANGE_REQUESTED',
+        type: 'warning',
+        dedupeKey: `fuel-change-request:${request.id}:requested`,
+      });
+      return request;
+    });
+    return request;
+  }
+
+  private async getFuelChangeRequestResponse(id: string) {
+    const entry = await this.prisma.fuelFillUp.findUnique({
       where: { id },
       include: includeFuel,
     });
+    if (!entry) throw new NotFoundException('Fuel entry not found.');
+    return this.toResponse(entry);
+  }
+
+  async reviewChangeRequest(
+    id: string,
+    requestId: string,
+    input: ReviewFuelChangeRequestDto,
+    actor: FuelActor,
+  ) {
+    this.require(actor, 'ADMIN');
+    const reason = input.reason?.trim() ?? '';
+    if (
+      input.decision === 'REJECT' &&
+      (!reason || reason.length > 2000)
+    ) {
+      throw new BadRequestException(
+        'A rejection reason of 1 to 2000 characters is required.',
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM fuel_fill_ups WHERE id = ${id}::uuid FOR UPDATE`;
+      const entry = await tx.fuelFillUp.findUnique({
+        where: { id },
+        include: { vehicle: { select: { plateNumber: true } } },
+      });
+      if (!entry) throw new NotFoundException('Fuel entry not found.');
+      const request = await tx.fuelChangeRequest.findFirst({
+        where: {
+          id: requestId,
+          fillUpId: id,
+          reviewStatus: 'PENDING',
+        },
+      });
+      if (!request)
+        throw new NotFoundException('Pending fuel change request not found.');
+      if (request.actorRole === 'ADMIN' && request.actorId === actor.sub)
+        throw new ForbiddenException(
+          'An Admin must not review their own fuel change request.',
+        );
+      const reviewedAt = new Date();
+      if (input.decision === 'APPROVE' && request.kind === 'VOID') {
+        if (entry.isVoided)
+          throw new ConflictException('This fuel entry is already voided.');
+        await tx.fuelFillUp.update({
+          where: { id },
+          data: {
+            isVoided: true,
+            voidReason: request.reason,
+            voidedById: request.actorId,
+            voidedAt: reviewedAt,
+          },
+        });
+        await tx.fuelAnomaly.updateMany({
+          where: { fillUpId: id, status: 'OPEN' },
+          data: {
+            status: 'RESOLVED',
+            resolvedAt: reviewedAt,
+            resolvedById: actor.sub,
+          },
+        });
+        await tx.fuelChangeRequest.updateMany({
+          where: {
+            fillUpId: id,
+            kind: 'EDIT',
+            consumedAt: null,
+            reviewStatus: { in: ['PENDING', 'APPROVED'] },
+          },
+          data: { consumedAt: reviewedAt },
+        });
+      } else if (input.decision === 'APPROVE' && request.kind === 'EDIT') {
+        const pendingVoid = await tx.fuelChangeRequest.findFirst({
+          where: { fillUpId: id, kind: 'VOID', reviewStatus: 'PENDING' },
+        });
+        if (pendingVoid)
+          throw new ConflictException(
+            'A fuel void request is awaiting review; resolve it before approving an edit.',
+          );
+      }
+      const updated = await tx.fuelChangeRequest.updateMany({
+        where: { id: requestId, fillUpId: id, reviewStatus: 'PENDING' },
+        data: {
+          reviewStatus: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+          reviewedById: actor.sub,
+          reviewedByEmail: actor.email,
+          reviewReason: input.decision === 'REJECT' ? reason : null,
+          reviewedAt,
+          activatedAt:
+            input.decision === 'APPROVE' && request.kind === 'EDIT'
+              ? reviewedAt
+              : null,
+        },
+      });
+      if (updated.count !== 1)
+        throw new ConflictException(
+          'This fuel change request has already been reviewed.',
+        );
+      await tx.fuelAuditLog.create({
+        data: {
+          fillUpId: id,
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          action: `${request.kind}_${input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED'}`,
+          reason: input.decision === 'REJECT' ? reason : request.reason,
+          details: { requestId, requesterId: request.actorId },
+        },
+      });
+      const requestDecision =
+        input.decision === 'APPROVE' ? 'approved' : 'rejected';
+      await this.notifyFuelUser(tx, request.actorId, id, {
+        title: `Fuel log ${request.kind.toLowerCase()} request ${requestDecision}`,
+        message: `${entry.vehicle.plateNumber} (${entry.entryDate.toISOString().slice(0, 10)}): your request to ${request.kind.toLowerCase()} this fill-up was ${requestDecision}${input.decision === 'REJECT' ? `. Reason: ${reason}` : '.'}`,
+        eventCode:
+          input.decision === 'APPROVE'
+            ? 'FUEL_LOG_CHANGE_APPROVED'
+            : 'FUEL_LOG_CHANGE_REJECTED',
+        type: input.decision === 'APPROVE' ? 'info' : 'warning',
+        dedupeKey: `fuel-change-request:${request.id}:${requestDecision}`,
+      });
+    });
+    return this.getFuelChangeRequestResponse(id);
+  }
+
+  async updateFillUp(id: string, dto: UpdateFuelFillUpDto, actor: FuelActor) {
+    this.require(actor, 'OPERATIONS');
+    if (dto.date > currentFuelDate())
+      throw new BadRequestException('Fuel-up date cannot be in the future.');
+    const [vehicle, station, current, latestByOdometer] = await Promise.all([
+      this.prisma.vehicle.findFirst({
+        where: { id: dto.vehicleId, deletedAt: null, isActive: true },
+      }),
+      this.prisma.fuelStation.findFirst({
+        where: { id: dto.stationId, isActive: true },
+      }),
+      this.prisma.fuelFillUp.findUnique({ where: { id } }),
+      this.prisma.fuelFillUp.findFirst({
+        where: { vehicleId: dto.vehicleId, isVoided: false, id: { not: id } },
+        orderBy: [{ odometer: 'desc' }, { createdAt: 'desc' }],
+        select: { odometer: true },
+      }),
+    ]);
+    if (!current) throw new NotFoundException('Fuel entry not found.');
+    if (!vehicle)
+      throw new BadRequestException('Select an active registered vehicle.');
+    if (!station)
+      throw new BadRequestException(
+        'Select an active registered fuel station.',
+      );
+    if (current.isVoided)
+      throw new ConflictException('A voided fuel entry cannot be edited.');
+    await this.validateHistoricalOdometer(
+      vehicle.id,
+      dto,
+      latestByOdometer,
+      vehicle.odometer,
+      id,
+    );
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM fuel_fill_ups WHERE id = ${id}::uuid FOR UPDATE`;
+      const locked = await tx.fuelFillUp.findUnique({ where: { id } });
+      if (!locked || locked.isVoided)
+        throw new ConflictException('This fuel entry is no longer editable.');
+      const unlock = await tx.fuelChangeRequest.findFirst({
+        where: {
+          id: dto.requestId,
+          fillUpId: id,
+          kind: 'EDIT',
+          actorId: actor.sub,
+          reviewStatus: 'APPROVED',
+          consumedAt: null,
+          activatedAt: { gt: new Date(Date.now() - 15 * 60 * 1000) },
+        },
+      });
+      if (!unlock)
+        throw new ForbiddenException(
+          'An approved, unexpired fuel-entry edit request is required.',
+        );
+      const before = {
+        vehicleId: locked.vehicleId,
+        stationId: locked.stationId,
+        date: locked.entryDate.toISOString().slice(0, 10),
+        liters: money(locked.liters),
+        pricePerLiter: money(locked.pricePerLiter),
+        totalCost: money(locked.totalCost),
+        poNumber: locked.poNumber,
+        siNumber: locked.siNumber,
+        product: locked.product,
+        odometer: locked.odometer,
+        isFullTank: locked.isFullTank,
+        filledBy: locked.filledBy,
+      };
+      const updated = await tx.fuelFillUp.update({
+        where: { id },
+        data: {
+          vehicleId: vehicle.id,
+          stationId: station.id,
+          stationNameSnapshot: station.name,
+          entryDate: new Date(`${dto.date}T00:00:00.000Z`),
+          liters: dto.liters,
+          pricePerLiter: dto.pricePerLiter,
+          totalCost: Math.round(dto.liters * dto.pricePerLiter * 100) / 100,
+          poNumber: dto.poNumber?.trim() || null,
+          siNumber: dto.siNumber?.trim() || null,
+          product: dto.product?.trim() || null,
+          odometer: dto.odometer,
+          isFullTank: dto.isFullTank,
+          filledBy: dto.filledBy.trim(),
+        },
+      });
+      const after = {
+        vehicleId: updated.vehicleId,
+        stationId: updated.stationId,
+        date: updated.entryDate.toISOString().slice(0, 10),
+        liters: money(updated.liters),
+        pricePerLiter: money(updated.pricePerLiter),
+        totalCost: money(updated.totalCost),
+        poNumber: updated.poNumber,
+        siNumber: updated.siNumber,
+        product: updated.product,
+        odometer: updated.odometer,
+        isFullTank: updated.isFullTank,
+        filledBy: updated.filledBy,
+      };
+      await tx.fuelChangeRequest.updateMany({
+        where: { id: unlock.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      await tx.fuelAuditLog.create({
+        data: {
+          fillUpId: id,
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          action: 'EDITED',
+          reason: unlock.reason,
+          details: { requestId: unlock.id, before, after },
+        },
+      });
+      const efficiency = await this.efficiencyFor(tx, updated as FuelEntry);
+      const prior = await this.priorEfficiencies(tx, updated.vehicleId, updated);
+      const average = prior.length
+        ? prior.reduce((sum, value) => sum + value, 0) / prior.length
+        : null;
+      const deviation = await this.currentAnomalyThreshold(tx);
+      const isAnomaly =
+        updated.isFullTank &&
+        efficiency != null &&
+        prior.length >= 2 &&
+        average != null &&
+        isFuelEfficiencyAnomaly(efficiency, average, deviation);
+      const existingAnomaly = await tx.fuelAnomaly.findUnique({
+        where: { fillUpId: id },
+      });
+      if (isAnomaly) {
+        const anomalyData = {
+          vehicleId: updated.vehicleId,
+          efficiency,
+          rollingAverage: average,
+          thresholdPercent: deviation,
+          baselineSamples: prior.length,
+        };
+        if (existingAnomaly) {
+          await tx.fuelAnomaly.update({
+            where: { fillUpId: id },
+            data: {
+              ...anomalyData,
+              ...(existingAnomaly.status === 'OPEN'
+                ? {}
+                : { status: 'OPEN', resolvedAt: null, resolvedById: null }),
+            },
+          });
+        } else {
+          await tx.fuelAnomaly.create({
+            data: { fillUpId: id, ...anomalyData },
+          });
+        }
+      } else if (existingAnomaly?.status === 'OPEN') {
+        await tx.fuelAnomaly.update({
+          where: { fillUpId: id },
+          data: {
+            status: 'RESOLVED',
+            resolvedAt: new Date(),
+            resolvedById: actor.sub,
+          },
+        });
+      }
+    });
+    return this.getFuelChangeRequestResponse(id);
   }
 
   async anomalies(
@@ -1698,6 +2178,22 @@ export class FuelService {
       isFullTank: entry.isFullTank,
       isVoided: entry.isVoided,
       voidReason: entry.voidReason,
+      changeRequests: (entry.changeRequests ?? []).map((request) => ({
+        id: request.id,
+        kind: request.kind,
+        actorId: request.actorId,
+        actorEmail: request.actorEmail,
+        actorRole: request.actorRole,
+        reason: request.reason,
+        reviewStatus: request.reviewStatus,
+        reviewedById: request.reviewedById,
+        reviewedByEmail: request.reviewedByEmail,
+        reviewReason: request.reviewReason,
+        reviewedAt: request.reviewedAt,
+        activatedAt: request.activatedAt,
+        consumedAt: request.consumedAt,
+        createdAt: request.createdAt,
+      })),
       efficiency,
       fuelClassification,
       trend:

@@ -471,6 +471,7 @@ export class NotificationsService {
           email: preferences?.systemAnnouncementEmail ?? false,
           push: preferences?.systemAnnouncementPush ?? false,
         },
+        webReview: { email: preferences?.webReviewEmail ?? false },
       },
     };
   }
@@ -484,6 +485,7 @@ export class NotificationsService {
       scheduledReportPush?: boolean;
       systemAnnouncementEmail?: boolean;
       systemAnnouncementPush?: boolean;
+      webReviewEmail?: boolean;
     },
   ) {
     const updated = await this.prisma.vmmsNotificationPreference.upsert({
@@ -514,6 +516,7 @@ export class NotificationsService {
           email: updated.systemAnnouncementEmail,
           push: updated.systemAnnouncementPush,
         },
+        webReview: { email: updated.webReviewEmail },
       },
     };
   }

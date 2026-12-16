@@ -36,12 +36,15 @@ import type { FuelReceiptFile } from './fuel-receipt-file';
 import {
   FuelAcknowledgmentDto,
   FuelAnomalyNoteDto,
+  FuelChangeRequestDto,
   FuelExportDto,
   FuelFillUpDto,
   FuelStationDto,
   UpdateFuelStationDto,
+  UpdateFuelFillUpDto,
   UpdateFuelAnomalyThresholdDto,
   VoidFuelDto,
+  ReviewFuelChangeRequestDto,
 } from './fuel.dto';
 import { FuelImportDraftDto, SaveFuelImportDto } from './dto/fuel-import.dto';
 
@@ -271,14 +274,42 @@ export class FuelController {
   create(@Body() dto: FuelFillUpDto, @Req() req: { user: FuelActor }) {
     return this.fuel.create(dto, req.user);
   }
-  @Roles(UserRole.OPERATIONS)
+  @Roles(UserRole.ADMIN, UserRole.OPERATIONS)
   @Post(':id/void')
   void(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: VoidFuelDto,
     @Req() req: { user: FuelActor },
   ) {
-    return this.fuel.void(id, body.reason, req.user);
+    return this.fuel.requestVoid(id, body.reason, req.user);
+  }
+  @Roles(UserRole.OPERATIONS)
+  @Post(':id/edit-request')
+  requestEdit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: FuelChangeRequestDto,
+    @Req() req: { user: FuelActor },
+  ) {
+    return this.fuel.requestEdit(id, body, req.user);
+  }
+  @Roles(UserRole.OPERATIONS)
+  @Patch(':id/edit')
+  edit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateFuelFillUpDto,
+    @Req() req: { user: FuelActor },
+  ) {
+    return this.fuel.updateFillUp(id, body, req.user);
+  }
+  @Roles(UserRole.ADMIN)
+  @Post(':id/change-requests/:requestId/review')
+  reviewChangeRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
+    @Body() body: ReviewFuelChangeRequestDto,
+    @Req() req: { user: FuelActor },
+  ) {
+    return this.fuel.reviewChangeRequest(id, requestId, body, req.user);
   }
   @Roles(UserRole.ADMIN, UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC)
   @Get('anomalies')

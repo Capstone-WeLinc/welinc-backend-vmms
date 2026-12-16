@@ -64,11 +64,13 @@ export class AuditController {
   @Get('business')
   async business(@Res({ passthrough: true }) response: Response) {
     response.setHeader('Cache-Control', 'no-store');
-    const take = 100;
+    const take = 250;
     const [
       vehicles,
       fuel,
       cancellations,
+      extensionAudits,
+      rescheduleAudits,
       costing,
       costingExports,
       editUnlocks,
@@ -111,6 +113,36 @@ export class AuditController {
           reviewStatus: true,
           reviewReason: true,
           createdAt: true,
+          schedule: { select: { title: true } },
+        },
+      }),
+      this.prisma.maintenanceScheduleExtensionAudit.findMany({
+        orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+        take,
+        select: {
+          id: true,
+          eventType: true,
+          actorName: true,
+          reason: true,
+          previousDueDate: true,
+          requestedDueDate: true,
+          approvedDueDate: true,
+          recordedAt: true,
+          schedule: { select: { title: true } },
+        },
+      }),
+      this.prisma.maintenanceScheduleRescheduleAudit.findMany({
+        orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
+        take,
+        select: {
+          id: true,
+          source: true,
+          actorName: true,
+          previousStartDate: true,
+          newStartDate: true,
+          previousTargetDueDate: true,
+          newTargetDueDate: true,
+          changedAt: true,
           schedule: { select: { title: true } },
         },
       }),
@@ -191,10 +223,10 @@ export class AuditController {
           row.createdAt,
           {
             category: 'fuel',
-            details: details(
-              row.reason,
-              row.details == null ? null : JSON.stringify(row.details),
-            ),
+            details:
+              row.details == null
+                ? row.reason
+                : JSON.stringify({ reason: row.reason, details: row.details }),
           },
         ),
       ),
@@ -208,6 +240,56 @@ export class AuditController {
           {
             category: 'maintenance_schedule',
             details: details(row.reason, row.reviewReason),
+          },
+        ),
+      ),
+      ...extensionAudits.map((row) =>
+        record(
+          row.id,
+          row.actorName,
+          `SCHEDULE_EXTENSION_${row.eventType}`,
+          `Schedule ${row.schedule.title}`,
+          row.recordedAt,
+          {
+            category: 'maintenance_schedule',
+            details: details(
+              row.reason,
+              row.requestedDueDate
+                ? `Requested due date: ${row.requestedDueDate.toISOString().slice(0, 10)}`
+                : null,
+              row.approvedDueDate
+                ? `Approved due date: ${row.approvedDueDate.toISOString().slice(0, 10)}`
+                : null,
+            ),
+            previousValue: row.previousDueDate?.toISOString().slice(0, 10) ?? null,
+            newValue:
+              row.approvedDueDate?.toISOString().slice(0, 10) ??
+              row.requestedDueDate?.toISOString().slice(0, 10) ??
+              null,
+          },
+        ),
+      ),
+      ...rescheduleAudits.map((row) =>
+        record(
+          row.id,
+          row.actorName,
+          'SCHEDULE_RESCHEDULED',
+          `Schedule ${row.schedule.title}`,
+          row.changedAt,
+          {
+            category: 'maintenance_schedule',
+            details: details(
+              `Source: ${row.source.toLocaleLowerCase().replaceAll('_', ' ')}`,
+              row.previousStartDate
+                ? `Previous start date: ${row.previousStartDate.toISOString().slice(0, 10)}`
+                : null,
+              row.newStartDate
+                ? `New start date: ${row.newStartDate.toISOString().slice(0, 10)}`
+                : null,
+            ),
+            previousValue:
+              row.previousTargetDueDate?.toISOString().slice(0, 10) ?? null,
+            newValue: row.newTargetDueDate?.toISOString().slice(0, 10) ?? null,
           },
         ),
       ),

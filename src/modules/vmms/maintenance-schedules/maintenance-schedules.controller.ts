@@ -277,7 +277,7 @@ export class MaintenanceSchedulesController {
     );
   }
 
-  @Roles(UserRole.OPERATIONS)
+  @Roles(UserRole.ADMIN, UserRole.OPERATIONS)
   @Post(':id/void-log')
   async voidMaintenanceLog(
     @Param('id', ParseUUIDPipe) id: string,

@@ -13,51 +13,57 @@ const admin: FuelActor = {
 };
 
 describe('FuelService', () => {
-  it('voids entries with a reason, keeps the record, writes audit, and resolves its open anomaly', async () => {
-    const entry = { id: 'entry-id', isVoided: false, vehicleId: 'vehicle-id' };
+  it('creates a reasoned fuel void request and leaves the entry unchanged pending Admin review', async () => {
+    const entry = {
+      id: 'entry-id',
+      isVoided: false,
+      vehicleId: 'vehicle-id',
+      entryDate: new Date('2026-11-10T00:00:00.000Z'),
+      vehicle: { plateNumber: 'NDG 5821' },
+    };
     const tx = {
-      fuelFillUp: {
-        update: jest.fn().mockResolvedValue({ ...entry, isVoided: true }),
+      $queryRaw: jest.fn(),
+      fuelFillUp: { findUnique: jest.fn().mockResolvedValue(entry) },
+      vmmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
+      notification: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      fuelChangeRequest: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'request-id' }),
       },
       fuelAuditLog: { create: jest.fn().mockResolvedValue({}) },
-      fuelAnomaly: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
     const prisma = {
-      fuelFillUp: {
-        findUnique: jest.fn().mockResolvedValue(entry),
-        findUniqueOrThrow: jest
-          .fn()
-          .mockResolvedValue({ ...entry, isVoided: true }),
-      },
       $transaction: jest.fn((callback) => callback(tx)),
     };
     const service = new FuelService(prisma as any);
 
-    await service.void('entry-id', 'Duplicate receipt', operations);
+    await expect(
+      service.void('entry-id', 'Duplicate receipt', operations),
+    ).resolves.toEqual({ id: 'request-id' });
 
-    expect(tx.fuelFillUp.update).toHaveBeenCalledWith(
+    expect(tx.fuelFillUp.findUnique).toHaveBeenCalledWith({
+      where: { id: 'entry-id' },
+      include: { vehicle: { select: { plateNumber: true } } },
+    });
+    expect(tx.fuelFillUp.update).toBeUndefined();
+    expect(tx.fuelChangeRequest.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'entry-id' },
         data: expect.objectContaining({
-          isVoided: true,
-          voidReason: 'Duplicate receipt',
-          voidedById: 'ops-id',
+          fillUpId: 'entry-id',
+          kind: 'VOID',
+          actorId: 'ops-id',
+          actorRole: 'OPERATIONS',
+          reason: 'Duplicate receipt',
         }),
       }),
     );
     expect(tx.fuelAuditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          action: 'VOIDED',
+          action: 'VOID_REQUESTED',
           reason: 'Duplicate receipt',
           actorId: 'ops-id',
         }),
-      }),
-    );
-    expect(tx.fuelAnomaly.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { fillUpId: 'entry-id', status: 'OPEN' },
-        data: expect.objectContaining({ status: 'RESOLVED' }),
       }),
     );
   });

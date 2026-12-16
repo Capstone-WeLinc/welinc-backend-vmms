@@ -26,6 +26,20 @@ const demoPlates = [
 const demoFuelAnomalyThresholdPercent = 20;
 const demoMaintenanceCostThreshold = 4000;
 const fuelEventsPerVehicle = 24;
+const demoFuelOperators = [
+  'Ramon Santos',
+  'Benjie Cruz',
+  'Carlo Mendoza',
+  'Jose Dela Cruz',
+  'Mark Reyes',
+  'Alvin Garcia',
+  'Dennis Flores',
+  'Joel Navarro',
+];
+const demoFuelEfficiencyFactors = [
+  0.94, 1.08, 0.99, 1.11, 0.91, 1.04, 0.97, 1.13, 0.95, 1.02, 0.88, 1.06,
+  1.01, 0.93, 1.1, 0.96, 1.05, 0.9, 1.12, 0.98, 1.03, 0.92, 1.07, 0.89,
+];
 
 const demoFuelAnomalyFixtures = new Map([
   ['TGD 908', { fillUpIndex: 23, status: 'OPEN' }],
@@ -125,7 +139,9 @@ export async function seedRelationalDemoData(
     );
   }
 
-  const fuelDemoPlates = [...new Set(demoFleet.map((vehicle) => vehicle.plateNumber))];
+  // Seed a representative fuel history across all three vehicle classes and
+  // keep each anomaly scenario, rather than generating history for the whole fleet.
+  const fuelDemoPlates = [...demoFuelAnomalyFixtures.keys()];
   const vehicles = await prisma.vehicle.findMany({
     where: {
       plateNumber: { in: [...new Set([...demoPlates, ...fuelDemoPlates])] },
@@ -639,25 +655,56 @@ export async function seedRelationalDemoData(
     const category = fleetFixture?.truckSizeCategory ?? 'Light Duty';
     const distancePerCycle = category === 'Heavy Duty' ? 720 : category === 'Medium Duty' ? 590 : 450;
     const baseEfficiency = category === 'Heavy Duty' ? 4.1 : category === 'Medium Duty' ? 5.2 : 6.4;
-    if (vehicle.odometer <= distancePerCycle * (fuelEventsPerVehicle - 1)) {
+    const dayGaps = Array.from(
+      { length: fuelEventsPerVehicle - 1 },
+      (_, index) => 11 + ((vehicleIndex * 5 + index * 7) % 10),
+    );
+    const totalDayGaps = dayGaps.reduce((sum, gap) => sum + gap, 0);
+    const dayOffsets = Array.from(
+      { length: fuelEventsPerVehicle },
+      (_, index) =>
+        Math.round(
+          355 *
+            dayGaps.slice(index).reduce((sum, gap) => sum + gap, 0) /
+            totalDayGaps,
+        ),
+    );
+    const distanceSteps = Array.from(
+      { length: fuelEventsPerVehicle },
+      (_, index) =>
+        Math.round(
+          distancePerCycle *
+            (0.82 + ((vehicleIndex * 11 + index * 13) % 37) / 100),
+        ),
+    );
+    const historyDistance = distanceSteps.reduce((sum, distance) => sum + distance, 0);
+    if (vehicle.odometer <= historyDistance) {
       throw new Error(
-        `Cannot seed fuel demo records: vehicle ${vehicle.plateNumber} needs at least ${distancePerCycle * (fuelEventsPerVehicle - 1)} km to seed a year of history.`,
+        `Cannot seed fuel demo records: vehicle ${vehicle.plateNumber} needs at least ${historyDistance} km to seed a year of history.`,
       );
     }
     const anomalyFixture = demoFuelAnomalyFixtures.get(vehicle.plateNumber);
     const station = stationByGarage.get(fleetFixture?.garageName ?? 'Marikina') ?? fuelStations[0];
 
     return Array.from({ length: fuelEventsPerVehicle }, (_, index) => {
-      const dayOffset = Math.round(355 * (1 - index / (fuelEventsPerVehicle - 1)));
-      const odometer = vehicle.odometer - distancePerCycle * (fuelEventsPerVehicle - 1 - index);
-      const previousOdometer = odometer - distancePerCycle;
+      const dayOffset = dayOffsets[index]!;
+      const odometer =
+        vehicle.odometer -
+        distanceSteps
+          .slice(index + 1)
+          .reduce((sum, distance) => sum + distance, 0);
+      const previousOdometer = odometer - distanceSteps[index]!;
       const normalEfficiency = roundFuelValue(
-        baseEfficiency * (1 + (((vehicleIndex * 3 + index * 5) % 7) - 3) * 0.018),
+        baseEfficiency *
+          demoFuelEfficiencyFactors[
+            (vehicleIndex * 5 + index * 7) % demoFuelEfficiencyFactors.length
+          ],
       );
       const isAnomalousFillUp = anomalyFixture?.fillUpIndex === index;
-      const targetEfficiency = isAnomalousFillUp ? normalEfficiency * 0.42 : normalEfficiency;
-      const liters = roundFuelValue(distancePerCycle / targetEfficiency);
-      const pricePerLiter = demoFuelPricePerLiter[Math.floor((index * 12) / fuelEventsPerVehicle)];
+      const targetEfficiency = isAnomalousFillUp ? normalEfficiency * 0.65 : normalEfficiency;
+      const liters = roundFuelValue(distanceSteps[index]! / targetEfficiency);
+      const monthsIntoHistory = Math.min(11, Math.floor((355 - dayOffset) / 30));
+      const pricePerLiter = demoFuelPricePerLiter[monthsIntoHistory];
       const legacyTgdIdentity = vehicle.plateNumber === 'TGD 908' && index < 4;
       const identity = legacyTgdIdentity
         ? `fuel-fill-up:tgd-demo:${index + 1}`
@@ -668,7 +715,7 @@ export async function seedRelationalDemoData(
         vehicleId: vehicle.id,
         stationId: station.id,
         stationNameSnapshot: station.name,
-        filledBy: `Fleet operator ${String((vehicleIndex % 8) + 1).padStart(2, '0')}`,
+        filledBy: demoFuelOperators[(vehicleIndex + index) % demoFuelOperators.length],
         enteredById: operations.authUserId,
         entryDate: dateOnlyDaysAgo(dayOffset),
         liters,
@@ -687,6 +734,7 @@ export async function seedRelationalDemoData(
         demo: {
           vehiclePlate: vehicle.plateNumber,
           index,
+          dayOffset,
           previousOdometer,
           normalEfficiency,
           anomalyFixture,
@@ -723,6 +771,169 @@ export async function seedRelationalDemoData(
   }));
   await prisma.fuelAuditLog.createMany({
     data: fuelAuditRows,
+    skipDuplicates: true,
+  });
+
+  const editedFuelFixture = fuelFillUps.find(
+    (fillUp) => fillUp.demo.vehiclePlate === 'TGD 908' && fillUp.demo.index === 15,
+  );
+  const rejectedVoidFixture = fuelFillUps.find(
+    (fillUp) => fillUp.demo.vehiclePlate === 'CAK 9043' && fillUp.demo.index === 11,
+  );
+  const editedFuelEntry = persistedFuelFillUps.find(
+    (fillUp) => fillUp.id === editedFuelFixture?.id,
+  );
+  const rejectedVoidEntry = persistedFuelFillUps.find(
+    (fillUp) => fillUp.id === rejectedVoidFixture?.id,
+  );
+  if (!editedFuelFixture || !editedFuelEntry || !rejectedVoidFixture || !rejectedVoidEntry) {
+    throw new Error('Cannot seed historical fuel audit examples without their fill-up records.');
+  }
+  const previousSiNumber = editedFuelEntry.siNumber;
+  const correctedSiNumber = previousSiNumber?.replace(/-(\d{2})$/, '-0$1');
+  if (!previousSiNumber || !correctedSiNumber || correctedSiNumber === previousSiNumber) {
+    throw new Error('Cannot seed historical fuel audit example: expected a two-digit SI number.');
+  }
+  editedFuelEntry.siNumber = correctedSiNumber;
+
+  const editReason = 'Corrected the SI number after matching the station receipt.';
+  const editRequestId = seedId('fuel-change-request:audit-history:tgd-908:si-correction');
+  const editRequestedAt = daysAgo(Math.max(4, editedFuelFixture.demo.dayOffset - 1));
+  const editReviewedAt = new Date(editRequestedAt.getTime() + 18 * 60 * 60 * 1000);
+  const editAppliedAt = new Date(editReviewedAt.getTime() + 30 * 60 * 1000);
+  await prisma.fuelChangeRequest.upsert({
+    where: { id: editRequestId },
+    update: {
+      fillUpId: editedFuelEntry.id,
+      kind: 'EDIT',
+      actorId: operations.authUserId,
+      actorEmail: operations.email.toLowerCase(),
+      actorRole: 'OPERATIONS',
+      reason: editReason,
+      reviewStatus: 'APPROVED',
+      reviewedById: admin.authUserId,
+      reviewedByEmail: admin.email.toLowerCase(),
+      reviewReason: null,
+      reviewedAt: editReviewedAt,
+      activatedAt: editReviewedAt,
+      consumedAt: editAppliedAt,
+      createdAt: editRequestedAt,
+    },
+    create: {
+      id: editRequestId,
+      fillUpId: editedFuelEntry.id,
+      kind: 'EDIT',
+      actorId: operations.authUserId,
+      actorEmail: operations.email.toLowerCase(),
+      actorRole: 'OPERATIONS',
+      reason: editReason,
+      reviewStatus: 'APPROVED',
+      reviewedById: admin.authUserId,
+      reviewedByEmail: admin.email.toLowerCase(),
+      reviewedAt: editReviewedAt,
+      activatedAt: editReviewedAt,
+      consumedAt: editAppliedAt,
+      createdAt: editRequestedAt,
+    },
+  });
+
+  const voidReason = 'Possible duplicate entry found during receipt reconciliation.';
+  const voidReviewReason = 'The station receipt and odometer sequence confirm this is a separate fill-up.';
+  const voidRequestId = seedId('fuel-change-request:audit-history:cak-9043:void-rejected');
+  const voidRequestedAt = daysAgo(Math.max(4, rejectedVoidFixture.demo.dayOffset - 1));
+  const voidReviewedAt = new Date(voidRequestedAt.getTime() + 22 * 60 * 60 * 1000);
+  await prisma.fuelChangeRequest.upsert({
+    where: { id: voidRequestId },
+    update: {
+      fillUpId: rejectedVoidEntry.id,
+      kind: 'VOID',
+      actorId: operations.authUserId,
+      actorEmail: operations.email.toLowerCase(),
+      actorRole: 'OPERATIONS',
+      reason: voidReason,
+      reviewStatus: 'REJECTED',
+      reviewedById: admin.authUserId,
+      reviewedByEmail: admin.email.toLowerCase(),
+      reviewReason: voidReviewReason,
+      reviewedAt: voidReviewedAt,
+      activatedAt: null,
+      consumedAt: null,
+      createdAt: voidRequestedAt,
+    },
+    create: {
+      id: voidRequestId,
+      fillUpId: rejectedVoidEntry.id,
+      kind: 'VOID',
+      actorId: operations.authUserId,
+      actorEmail: operations.email.toLowerCase(),
+      actorRole: 'OPERATIONS',
+      reason: voidReason,
+      reviewStatus: 'REJECTED',
+      reviewedById: admin.authUserId,
+      reviewedByEmail: admin.email.toLowerCase(),
+      reviewReason: voidReviewReason,
+      reviewedAt: voidReviewedAt,
+      createdAt: voidRequestedAt,
+    },
+  });
+
+  await prisma.fuelAuditLog.createMany({
+    data: [
+      {
+        id: seedId('fuel-audit-log:audit-history:tgd-908:si-edit-requested'),
+        fillUpId: editedFuelEntry.id,
+        actorId: operations.authUserId,
+        actorEmail: operations.email.toLowerCase(),
+        action: 'EDIT_REQUESTED',
+        reason: editReason,
+        details: { requestId: editRequestId },
+        createdAt: editRequestedAt,
+      },
+      {
+        id: seedId('fuel-audit-log:audit-history:tgd-908:si-edit-approved'),
+        fillUpId: editedFuelEntry.id,
+        actorId: admin.authUserId,
+        actorEmail: admin.email.toLowerCase(),
+        action: 'EDIT_APPROVED',
+        reason: editReason,
+        details: { requestId: editRequestId, requesterId: operations.authUserId },
+        createdAt: editReviewedAt,
+      },
+      {
+        id: seedId('fuel-audit-log:audit-history:tgd-908:si-edited'),
+        fillUpId: editedFuelEntry.id,
+        actorId: operations.authUserId,
+        actorEmail: operations.email.toLowerCase(),
+        action: 'EDITED',
+        reason: editReason,
+        details: {
+          requestId: editRequestId,
+          before: { siNumber: previousSiNumber },
+          after: { siNumber: correctedSiNumber },
+        } satisfies Prisma.InputJsonValue,
+        createdAt: editAppliedAt,
+      },
+      {
+        id: seedId('fuel-audit-log:audit-history:cak-9043:void-requested'),
+        fillUpId: rejectedVoidEntry.id,
+        actorId: operations.authUserId,
+        actorEmail: operations.email.toLowerCase(),
+        action: 'VOID_REQUESTED',
+        reason: voidReason,
+        details: { requestId: voidRequestId, actorRole: 'OPERATIONS' },
+        createdAt: voidRequestedAt,
+      },
+      {
+        id: seedId('fuel-audit-log:audit-history:cak-9043:void-rejected'),
+        fillUpId: rejectedVoidEntry.id,
+        actorId: admin.authUserId,
+        actorEmail: admin.email.toLowerCase(),
+        action: 'VOID_REJECTED',
+        reason: voidReviewReason,
+        details: { requestId: voidRequestId, requesterId: operations.authUserId },
+        createdAt: voidReviewedAt,
+      },
+    ],
     skipDuplicates: true,
   });
 
@@ -774,9 +985,7 @@ export async function seedRelationalDemoData(
           `Cannot seed fuel anomaly for ${plate}: generated fill-up does not cross the persisted threshold.`,
         );
       }
-      const dayOffset = Math.round(
-        355 * (1 - fixture.fillUpIndex / (fuelEventsPerVehicle - 1)),
-      );
+      const dayOffset = anomalyFillUp.demo.dayOffset;
       const resolved = fixture.status === 'RESOLVED';
       const acknowledged = Boolean('acknowledged' in fixture && fixture.acknowledged);
       const anomalyId =

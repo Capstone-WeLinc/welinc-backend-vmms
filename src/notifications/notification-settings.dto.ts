@@ -30,6 +30,10 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsBoolean()
   systemAnnouncementPush?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  webReviewEmail?: boolean;
 }
 
 export class RegisterPushDeviceDto {

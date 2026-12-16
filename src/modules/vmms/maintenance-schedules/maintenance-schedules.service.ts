@@ -2457,10 +2457,15 @@ export class MaintenanceSchedulesService {
           scheduleId: id,
           reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
         },
-        select: { id: true, actorId: true },
+        select: { id: true, actorId: true, actorRole: true },
       });
       if (!request)
         throw new NotFoundException('Pending cancellation request not found.');
+      if (request.actorRole === 'ADMIN' && request.actorId === actor.sub) {
+        throw new ForbiddenException(
+          'An Admin must not approve their own maintenance-log void request.',
+        );
+      }
       const isMaintenanceLogVoid = Boolean(schedule.logNumber);
 
       if (decision === 'APPROVE') {
@@ -2622,82 +2627,7 @@ export class MaintenanceSchedulesService {
     reason: unknown,
     actor: ScheduleActor,
   ) {
-    if (
-      !actor?.sub ||
-      !actor.roles?.some(
-        (role) => role.system === 'VMMS' && role.role === 'ADMIN',
-      )
-    ) {
-      throw new ForbiddenException('Only Admin can cancel a maintenance log.');
-    }
-    if (
-      typeof reason !== 'string' ||
-      !reason.trim() ||
-      reason.trim().length > 2000
-    ) {
-      throw new BadRequestException(
-        'A cancellation reason of 1 to 2000 characters is required.',
-      );
-    }
-
-    const result = await this.prisma.$transaction(async (tx) => {
-      const schedule = await tx.maintenanceSchedule.findFirst({
-        where: { id, deletedAt: null },
-      });
-      if (!schedule) throw new NotFoundException('Maintenance log not found.');
-      if (schedule.status === MaintenanceStatus.CANCELLED) {
-        throw new BadRequestException(
-          'This maintenance log has already been cancelled.',
-        );
-      }
-      await tx.maintenanceLogEditUnlock.updateMany({
-        where: { scheduleId: id, consumedAt: null },
-        data: { consumedAt: new Date() },
-      });
-
-      const changed = await tx.maintenanceSchedule.updateMany({
-        where: {
-          id,
-          status: schedule.status,
-          updatedAt: schedule.updatedAt,
-          deletedAt: null,
-        },
-        data: {
-          status: MaintenanceStatus.CANCELLED,
-          workOrderProgress: {
-            ...this.asProgressRecord(schedule.workOrderProgress),
-            maintenanceLogLocked: true,
-          },
-        },
-      });
-      if (changed.count !== 1)
-        throw new ConflictException(
-          'The work order changed. Refresh before cancelling.',
-        );
-      await tx.maintenanceScheduleCancellation.create({
-        data: {
-          scheduleId: id,
-          actorId: actor.sub,
-          actorName: actor.name,
-          actorEmail: actor.email,
-          reason: reason.trim(),
-          previousStatus: schedule.status,
-        },
-      });
-      return {
-        id,
-        vehicleId: schedule.vehicleId,
-        status: MaintenanceStatus.CANCELLED,
-        cancellations: await tx.maintenanceScheduleCancellation.findMany({
-          where: { scheduleId: id },
-          orderBy: { createdAt: 'desc' },
-        }),
-      };
-    });
-    await this.syncVehicleStatus(result.vehicleId, MaintenanceStatus.CANCELLED);
-    const { vehicleId, ...response } = result;
-    void vehicleId;
-    return response;
+    return this.voidMaintenanceLog(id, reason, actor);
   }
 
   async unlockMaintenanceLog(
@@ -2732,6 +2662,19 @@ export class MaintenanceSchedulesService {
       });
       if (!schedule) throw new NotFoundException('Maintenance log not found.');
       this.assertMaintenanceLogClosed(schedule);
+      const pendingVoidRequest =
+        await tx.maintenanceScheduleCancellation.findFirst({
+          where: {
+            scheduleId: id,
+            reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
+            previousStatus: MaintenanceStatus.COMPLETED,
+          },
+          select: { id: true },
+        });
+      if (pendingVoidRequest)
+        throw new ConflictException(
+          'This maintenance log has a pending void request and cannot be unlocked.',
+        );
       const activeUnlock = await tx.maintenanceLogEditUnlock.findFirst({
         where: {
           scheduleId: id,
@@ -3774,6 +3717,11 @@ export class MaintenanceSchedulesService {
           : 'Only Admin can deactivate a schedule. Operations must submit a cancellation request.',
       );
     }
+    if (isMaintenanceLog) {
+      throw new BadRequestException(
+        'Maintenance logs cannot be deleted. Submit a void request instead.',
+      );
+    }
     await this.prisma.maintenanceSchedule.update({
       where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
@@ -3782,14 +3730,20 @@ export class MaintenanceSchedulesService {
   }
 
   async voidMaintenanceLog(id: string, reason: unknown, actor: ScheduleActor) {
+    const actorRole = actor?.roles?.some(
+      (role) => role.system === 'VMMS' && role.role === 'ADMIN',
+    )
+      ? 'ADMIN'
+      : 'OPERATIONS';
     if (
       !actor?.sub ||
-      !actor.roles?.some(
-        (role) => role.system === 'VMMS' && role.role === 'OPERATIONS',
+      !actor.roles?.some((role) =>
+        role.system === 'VMMS' &&
+        ['OPERATIONS', 'ADMIN'].includes(role.role),
       )
     ) {
       throw new ForbiddenException(
-        'Only Operations can void a maintenance log.',
+        'Only Operations or Admin can request a maintenance-log void.',
       );
     }
     if (
@@ -3844,6 +3798,7 @@ export class MaintenanceSchedulesService {
             actorId: actor.sub,
             actorName: actor.name,
             actorEmail: actor.email,
+            actorRole,
             reason: reason.trim(),
             previousStatus: schedule.status,
             reviewStatus: MaintenanceCancellationReviewStatus.PENDING,

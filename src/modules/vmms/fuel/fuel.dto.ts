@@ -64,6 +64,16 @@ export class FuelFillUpDto {
 export class VoidFuelDto {
   @IsString() @MinLength(1) reason!: string;
 }
+export class FuelChangeRequestDto {
+  @IsString() @MinLength(1) @MaxLength(2000) reason!: string;
+}
+export class ReviewFuelChangeRequestDto {
+  @IsIn(['APPROVE', 'REJECT']) decision!: 'APPROVE' | 'REJECT';
+  @IsOptional() @IsString() @MaxLength(2000) reason?: string;
+}
+export class UpdateFuelFillUpDto extends FuelFillUpDto {
+  @IsUUID() requestId!: string;
+}
 export class FuelAnomalyNoteDto {
   @IsOptional() @IsString() note?: string;
 }
