@@ -239,8 +239,16 @@ describe('Maintenance-log void and delete permissions', () => {
     ).resolves.toMatchObject({
       id: 'log-1',
       status: MaintenanceStatus.COMPLETED,
-      cancellations: [expect.objectContaining({ actorRole: 'ADMIN' })],
+      cancellations: [expect.objectContaining({ reviewStatus: 'PENDING' })],
     });
+    expect(prisma.maintenanceScheduleCancellation.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          actorRole: 'ADMIN',
+          reviewStatus: 'PENDING',
+        }),
+      }),
+    );
     expect(prisma.maintenanceSchedule.updateMany).not.toHaveBeenCalled();
     prisma.maintenanceSchedule.findFirst.mockResolvedValue({
       id: 'schedule-1',

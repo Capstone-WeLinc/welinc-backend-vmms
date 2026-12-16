@@ -75,6 +75,9 @@ describe('Operations-requested, Admin-approved unlocks and audited maintenance-l
         create: jest.fn().mockResolvedValue(unlock),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      maintenanceScheduleCancellation: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       maintenanceLogEditAudit: {
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
       },

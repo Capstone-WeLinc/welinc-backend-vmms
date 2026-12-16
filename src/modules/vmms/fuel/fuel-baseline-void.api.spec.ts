@@ -187,7 +187,12 @@ describe('Fuel baseline and void API behavior', () => {
         ) ?? null),
       ),
       create: jest.fn(({ data }: any) => {
-        const row = { id: `change-${nextId++}`, ...data, reviewStatus: 'PENDING', createdAt: new Date() };
+        const row = {
+          id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`,
+          ...data,
+          reviewStatus: 'PENDING',
+          createdAt: new Date(),
+        };
         changeRequests.push(row);
         return Promise.resolve(row);
       }),

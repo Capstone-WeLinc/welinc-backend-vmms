@@ -778,7 +778,7 @@ export async function seedRelationalDemoData(
     (fillUp) => fillUp.demo.vehiclePlate === 'TGD 908' && fillUp.demo.index === 15,
   );
   const rejectedVoidFixture = fuelFillUps.find(
-    (fillUp) => fillUp.demo.vehiclePlate === 'CAK 9043' && fillUp.demo.index === 11,
+    (fillUp) => fillUp.demo.vehiclePlate === 'NDG 5821' && fillUp.demo.index === 11,
   );
   const editedFuelEntry = persistedFuelFillUps.find(
     (fillUp) => fillUp.id === editedFuelFixture?.id,
@@ -839,7 +839,7 @@ export async function seedRelationalDemoData(
 
   const voidReason = 'Possible duplicate entry found during receipt reconciliation.';
   const voidReviewReason = 'The station receipt and odometer sequence confirm this is a separate fill-up.';
-  const voidRequestId = seedId('fuel-change-request:audit-history:cak-9043:void-rejected');
+  const voidRequestId = seedId('fuel-change-request:audit-history:ndg-5821:void-rejected');
   const voidRequestedAt = daysAgo(Math.max(4, rejectedVoidFixture.demo.dayOffset - 1));
   const voidReviewedAt = new Date(voidRequestedAt.getTime() + 22 * 60 * 60 * 1000);
   await prisma.fuelChangeRequest.upsert({
@@ -914,7 +914,7 @@ export async function seedRelationalDemoData(
         createdAt: editAppliedAt,
       },
       {
-        id: seedId('fuel-audit-log:audit-history:cak-9043:void-requested'),
+        id: seedId('fuel-audit-log:audit-history:ndg-5821:void-requested'),
         fillUpId: rejectedVoidEntry.id,
         actorId: operations.authUserId,
         actorEmail: operations.email.toLowerCase(),
@@ -924,7 +924,7 @@ export async function seedRelationalDemoData(
         createdAt: voidRequestedAt,
       },
       {
-        id: seedId('fuel-audit-log:audit-history:cak-9043:void-rejected'),
+        id: seedId('fuel-audit-log:audit-history:ndg-5821:void-rejected'),
         fillUpId: rejectedVoidEntry.id,
         actorId: admin.authUserId,
         actorEmail: admin.email.toLowerCase(),

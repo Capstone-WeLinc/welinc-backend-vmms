@@ -23,12 +23,15 @@ describe('FuelService', () => {
     };
     const tx = {
       $queryRaw: jest.fn(),
-      fuelFillUp: { findUnique: jest.fn().mockResolvedValue(entry) },
+      fuelFillUp: {
+        findUnique: jest.fn().mockResolvedValue(entry),
+        update: jest.fn(),
+      },
       vmmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
       notification: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
       fuelChangeRequest: {
         findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue({ id: 'request-id' }),
+        create: jest.fn().mockResolvedValue({ id: 'request-id', kind: 'VOID' }),
       },
       fuelAuditLog: { create: jest.fn().mockResolvedValue({}) },
     };
@@ -39,13 +42,13 @@ describe('FuelService', () => {
 
     await expect(
       service.void('entry-id', 'Duplicate receipt', operations),
-    ).resolves.toEqual({ id: 'request-id' });
+    ).resolves.toEqual({ id: 'request-id', kind: 'VOID' });
 
     expect(tx.fuelFillUp.findUnique).toHaveBeenCalledWith({
       where: { id: 'entry-id' },
       include: { vehicle: { select: { plateNumber: true } } },
     });
-    expect(tx.fuelFillUp.update).toBeUndefined();
+    expect(tx.fuelFillUp.update).not.toHaveBeenCalled();
     expect(tx.fuelChangeRequest.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
