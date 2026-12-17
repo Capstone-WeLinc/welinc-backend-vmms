@@ -261,7 +261,8 @@ export class AuditController {
                 ? `Approved due date: ${row.approvedDueDate.toISOString().slice(0, 10)}`
                 : null,
             ),
-            previousValue: row.previousDueDate?.toISOString().slice(0, 10) ?? null,
+            previousValue:
+              row.previousDueDate?.toISOString().slice(0, 10) ?? null,
             newValue:
               row.approvedDueDate?.toISOString().slice(0, 10) ??
               row.requestedDueDate?.toISOString().slice(0, 10) ??

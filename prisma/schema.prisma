@@ -37,6 +37,24 @@ enum MaintenanceCostThresholdPeriod {
   ANNUAL
 }
 
+enum NumberCodingExceptionStatus {
+  DRAFT
+  PUBLISHED
+  REVOKED
+}
+
+enum NumberCodingExceptionScope {
+  ALL_ROUTES
+  MAKATI_ONLY
+}
+
+enum NumberCodingCalendarAuditAction {
+  CREATED
+  UPDATED
+  PUBLISHED
+  REVOKED
+}
+
 enum VrmsRepairIntegrationStatus {
   OPEN
   COMPLETED
@@ -950,6 +968,62 @@ model MaintenanceCostingSetting {
   updatedAt      DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("maintenance_costing_settings")
+}
+
+model NumberCodingCalendarState {
+  id        String   @id @default("default") @db.VarChar(40)
+  revision  Int      @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("number_coding_calendar_state")
+}
+
+model NumberCodingException {
+  id                 String                       @id @default(uuid()) @db.Uuid
+  serviceDate        DateTime                     @map("service_date") @db.Date
+  label              String                       @db.VarChar(120)
+  scope              NumberCodingExceptionScope
+  suspendFrom        String?                      @map("suspend_from") @db.VarChar(5)
+  suspendUntil       String?                      @map("suspend_until") @db.VarChar(5)
+  authority          String                       @db.VarChar(120)
+  authorityReference String                       @map("authority_reference") @db.VarChar(160)
+  sourceUrl          String                       @map("source_url") @db.VarChar(2048)
+  status             NumberCodingExceptionStatus @default(DRAFT)
+  createdById        String                       @map("created_by_id") @db.Uuid
+  createdByName      String                       @map("created_by_name") @db.VarChar(255)
+  updatedById        String                       @map("updated_by_id") @db.Uuid
+  updatedByName      String                       @map("updated_by_name") @db.VarChar(255)
+  publishedById      String?                      @map("published_by_id") @db.Uuid
+  publishedByName    String?                      @map("published_by_name") @db.VarChar(255)
+  reviewNote         String?                      @map("review_note") @db.VarChar(1000)
+  publishedAt        DateTime?                    @map("published_at") @db.Timestamptz(6)
+  revokedById        String?                      @map("revoked_by_id") @db.Uuid
+  revokedByName      String?                      @map("revoked_by_name") @db.VarChar(255)
+  revokeReason       String?                      @map("revoke_reason") @db.VarChar(1000)
+  revokedAt          DateTime?                    @map("revoked_at") @db.Timestamptz(6)
+  createdAt          DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  audits             NumberCodingCalendarAudit[]
+
+  @@index([serviceDate, status])
+  @@index([status, createdAt])
+  @@map("number_coding_exceptions")
+}
+
+model NumberCodingCalendarAudit {
+  id          String                          @id @default(uuid()) @db.Uuid
+  exceptionId String                          @map("exception_id") @db.Uuid
+  action      NumberCodingCalendarAuditAction
+  actorId     String                          @map("actor_id") @db.Uuid
+  actorName   String                          @map("actor_name") @db.VarChar(255)
+  reason      String?                         @db.VarChar(1000)
+  snapshot    Json                            @db.JsonB
+  createdAt   DateTime                        @default(now()) @map("created_at") @db.Timestamptz(6)
+  exception   NumberCodingException           @relation(fields: [exceptionId], references: [id], onDelete: Restrict)
+
+  @@index([exceptionId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("number_coding_calendar_audits")
 }
 
 model MaintenanceCostingVehicleThreshold {

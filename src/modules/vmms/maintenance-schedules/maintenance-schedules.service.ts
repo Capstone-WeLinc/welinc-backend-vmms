@@ -3737,9 +3737,9 @@ export class MaintenanceSchedulesService {
       : 'OPERATIONS';
     if (
       !actor?.sub ||
-      !actor.roles?.some((role) =>
-        role.system === 'VMMS' &&
-        ['OPERATIONS', 'ADMIN'].includes(role.role),
+      !actor.roles?.some(
+        (role) =>
+          role.system === 'VMMS' && ['OPERATIONS', 'ADMIN'].includes(role.role),
       )
     ) {
       throw new ForbiddenException(

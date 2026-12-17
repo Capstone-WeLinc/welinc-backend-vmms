@@ -19,6 +19,7 @@ import { JwtAuthGuard } from '../../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../../auth/guards/roles.guard';
 import {
   BmsHandoffDecisionDto,
+  BmsPostTripInspectionDto,
   BmsPreTripInspectionDto,
   BmsTripOdometerDto,
   BmsUtilizationSummaryDto,
@@ -84,6 +85,23 @@ export class BmsOperationalHandoffsController {
     response.status(202).setHeader('Cache-Control', 'no-store');
     return this.handoffs.receive(
       'PRE_TRIP_DEFECT',
+      body.eventId,
+      body.vmmsVehicleId,
+      body as unknown as Record<string, unknown>,
+    );
+  }
+
+  @Post('post-trip-inspections')
+  @ServiceRoute('maintenance.inspection-defect.write', 'bms')
+  async receivePostTripInspection(
+    @Body() body: BmsPostTripInspectionDto,
+    @Req() request: ServiceRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.assertBms(request);
+    response.status(202).setHeader('Cache-Control', 'no-store');
+    return this.handoffs.receive(
+      'POST_TRIP_DEFECT',
       body.eventId,
       body.vmmsVehicleId,
       body as unknown as Record<string, unknown>,

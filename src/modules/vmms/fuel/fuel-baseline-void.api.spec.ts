@@ -178,13 +178,17 @@ describe('Fuel baseline and void API behavior', () => {
     },
     fuelChangeRequest: {
       findFirst: jest.fn(({ where }: any) =>
-        Promise.resolve(changeRequests.find((row) =>
-          (!where.id || row.id === where.id) &&
-          (!where.fillUpId || row.fillUpId === where.fillUpId) &&
-          (!where.kind || row.kind === where.kind) &&
-          (!where.reviewStatus || row.reviewStatus === where.reviewStatus) &&
-          (where.consumedAt !== null || row.consumedAt == null),
-        ) ?? null),
+        Promise.resolve(
+          changeRequests.find(
+            (row) =>
+              (!where.id || row.id === where.id) &&
+              (!where.fillUpId || row.fillUpId === where.fillUpId) &&
+              (!where.kind || row.kind === where.kind) &&
+              (!where.reviewStatus ||
+                row.reviewStatus === where.reviewStatus) &&
+              (where.consumedAt !== null || row.consumedAt == null),
+          ) ?? null,
+        ),
       ),
       create: jest.fn(({ data }: any) => {
         const row = {
@@ -197,10 +201,11 @@ describe('Fuel baseline and void API behavior', () => {
         return Promise.resolve(row);
       }),
       updateMany: jest.fn(({ where, data }: any) => {
-        const row = changeRequests.find((entry) =>
-          entry.id === where.id &&
-          (!where.fillUpId || entry.fillUpId === where.fillUpId) &&
-          (!where.reviewStatus || entry.reviewStatus === where.reviewStatus),
+        const row = changeRequests.find(
+          (entry) =>
+            entry.id === where.id &&
+            (!where.fillUpId || entry.fillUpId === where.fillUpId) &&
+            (!where.reviewStatus || entry.reviewStatus === where.reviewStatus),
         );
         if (row) Object.assign(row, data);
         return Promise.resolve({ count: row ? 1 : 0 });
@@ -215,7 +220,11 @@ describe('Fuel baseline and void API behavior', () => {
       ),
       updateMany: jest.fn(({ where, data }: any) => {
         const anomaly = anomalies.find((item) => {
-          if ((where.id && item.id !== where.id) || (where.fillUpId && item.fillUpId !== where.fillUpId) || (where.status && item.status !== where.status))
+          if (
+            (where.id && item.id !== where.id) ||
+            (where.fillUpId && item.fillUpId !== where.fillUpId) ||
+            (where.status && item.status !== where.status)
+          )
             return false;
           if (where.acknowledgedAt === null && item.acknowledgedAt !== null)
             return false;
@@ -376,12 +385,16 @@ describe('Fuel baseline and void API behavior', () => {
       .expect(201);
 
     const pendingHistory = await auth('get', '/fuel').expect(200);
-    expect(pendingHistory.body.find((row: any) => row.id === voidedFillUpId))
-      .toMatchObject({ isVoided: false });
+    expect(
+      pendingHistory.body.find((row: any) => row.id === voidedFillUpId),
+    ).toMatchObject({ isVoided: false });
 
     const requesterId = actor.sub;
     asRole(UserRole.ADMIN);
-    await auth('post', `/fuel/${voidedFillUpId}/change-requests/${requestResponse.body.id}/review`)
+    await auth(
+      'post',
+      `/fuel/${voidedFillUpId}/change-requests/${requestResponse.body.id}/review`,
+    )
       .send({ decision: 'APPROVE' })
       .expect(201);
 
