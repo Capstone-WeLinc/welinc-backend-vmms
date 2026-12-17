@@ -31,7 +31,11 @@ describe('Admin maintenance-log void requests', () => {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'void-request-1' }),
         findMany: jest.fn().mockResolvedValue([
-          { id: 'void-request-1', actorRole: 'ADMIN', reviewStatus: 'PENDING' },
+          {
+            id: 'void-request-1',
+            actorRole: 'ADMIN',
+            reviewStatus: 'PENDING',
+          },
         ]),
       },
       maintenanceLogEditUnlock: {
@@ -40,7 +44,9 @@ describe('Admin maintenance-log void requests', () => {
       vmmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
       notification: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
       $queryRaw: jest.fn().mockResolvedValue([]),
-      $transaction: jest.fn().mockImplementation((callback) => callback(prisma)),
+      $transaction: jest
+        .fn()
+        .mockImplementation((callback) => callback(prisma)),
     };
     service = new MaintenanceSchedulesService(prisma);
   });

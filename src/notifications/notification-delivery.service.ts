@@ -348,7 +348,11 @@ export class NotificationDeliveryService {
     actionTargetId: string | null;
   }) {
     if (!notification.actionTargetId) return undefined;
-    const baseUrl = this.config.get('WEB_APP_URL').replace(/\/$/, '');
+    const configuredBaseUrl: unknown = this.config.get('WEB_APP_URL');
+    if (typeof configuredBaseUrl !== 'string') {
+      throw new Error('WEB_APP_URL is unavailable for notification links.');
+    }
+    const baseUrl = configuredBaseUrl.replace(/\/$/, '');
     if (notification.actionType === 'FUEL_MANAGEMENT') {
       const params = new URLSearchParams({
         period: 'all',

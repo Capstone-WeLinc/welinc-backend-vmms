@@ -120,6 +120,92 @@ describe('BmsOperationalHandoffsService', () => {
     expect(first).toMatchObject({ accepted: true, duplicate: false });
   });
 
+  it('stores a failed post-trip inspection as pending evidence without changing maintenance state', async () => {
+    const postTrip = {
+      eventId: 'dd0c6d9d-0196-45c8-8f31-fc46162c6e0d',
+      inspectionId: 'post-123',
+      tripId: 'trip-123',
+      vmmsVehicleId: event.vmmsVehicleId,
+      checklistVersion: 'bms-posttrip-v1',
+      completedAt: '2026-12-05T02:00:00Z',
+      failedItems: [
+        { itemCode: 'BRAKE_OPERATION_WARNING', severity: 'CRITICAL' },
+      ],
+    };
+    await expect(
+      service.receive(
+        'POST_TRIP_DEFECT',
+        postTrip.eventId,
+        postTrip.vmmsVehicleId,
+        postTrip,
+      ),
+    ).resolves.toMatchObject({
+      accepted: true,
+      duplicate: false,
+      status: 'PENDING',
+    });
+    expect(tx.bmsOperationalHandoff.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ handoffType: 'POST_TRIP_DEFECT' }),
+      }),
+    );
+    expect(vehicles.applyOdometerEvidenceInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects post-trip evidence with unknown codes or severity mismatches', async () => {
+    const postTrip = {
+      eventId: 'dd0c6d9d-0196-45c8-8f31-fc46162c6e0d',
+      inspectionId: 'post-123',
+      tripId: 'trip-123',
+      vmmsVehicleId: event.vmmsVehicleId,
+      checklistVersion: 'bms-posttrip-v1',
+      completedAt: '2026-12-05T02:00:00Z',
+      failedItems: [{ itemCode: 'BRAKE_OPERATION_WARNING', severity: 'HIGH' }],
+    };
+    expect(() =>
+      service.receive(
+        'POST_TRIP_DEFECT',
+        postTrip.eventId,
+        postTrip.vmmsVehicleId,
+        postTrip,
+      ),
+    ).toThrow('incorrectly classified');
+  });
+
+  it('prevents a second event ID from opening another review for an inspection', async () => {
+    const postTrip = {
+      eventId: 'dd0c6d9d-0196-45c8-8f31-fc46162c6e0d',
+      inspectionId: 'post-123',
+      tripId: 'trip-123',
+      vmmsVehicleId: event.vmmsVehicleId,
+      checklistVersion: 'bms-posttrip-v1',
+      completedAt: '2026-12-05T02:00:00Z',
+      failedItems: [
+        { itemCode: 'BRAKE_OPERATION_WARNING', severity: 'CRITICAL' },
+      ],
+    };
+    tx.$queryRaw.mockResolvedValueOnce([
+      {
+        id: 'existing-handoff',
+        vehicle_id: postTrip.vmmsVehicleId,
+        payload: postTrip,
+        status: 'PENDING',
+      },
+    ]);
+    await expect(
+      service.receive(
+        'POST_TRIP_DEFECT',
+        '5c2c15a9-e5a1-4b4d-8efb-e56db54b5000',
+        postTrip.vmmsVehicleId,
+        postTrip,
+      ),
+    ).resolves.toMatchObject({
+      accepted: true,
+      duplicate: true,
+      id: 'existing-handoff',
+    });
+  });
+
   it('applies a confirmed trip reading through the canonical odometer update in the review transaction', async () => {
     tx.bmsOperationalHandoff.findFirst.mockResolvedValue({
       id: 'handoff-1',

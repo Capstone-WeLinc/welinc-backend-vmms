@@ -12,7 +12,11 @@ import {
   type VehicleAuditActor,
 } from '../../vehicles/vehicles.service';
 
-type HandoffType = 'TRIP_ODOMETER' | 'UTILIZATION_SUMMARY' | 'PRE_TRIP_DEFECT';
+type HandoffType =
+  | 'TRIP_ODOMETER'
+  | 'UTILIZATION_SUMMARY'
+  | 'PRE_TRIP_DEFECT'
+  | 'POST_TRIP_DEFECT';
 
 const PRE_TRIP_SEVERITY_BY_VERSION: Record<
   string,
@@ -32,6 +36,14 @@ const PRE_TRIP_SEVERITY_BY_VERSION: Record<
     CAB_RESTRAINTS_LOAD: 'HIGH',
     SAFETY_EQUIPMENT_PRESENT: 'HIGH',
   },
+};
+
+const POST_TRIP_SEVERITY_BY_VERSION: Record<
+  string,
+  Record<string, 'HIGH' | 'CRITICAL'>
+> = {
+  // Reuse only the pre-trip item codes whose meaning and severity remain identical.
+  'bms-posttrip-v1': PRE_TRIP_SEVERITY_BY_VERSION['bms-pretrip-v1'],
 };
 
 function canonical(value: unknown): string {
@@ -101,12 +113,14 @@ export class BmsOperationalHandoffsService {
         'Trip odometer evidence requires a trip ID and UTC completion timestamp.',
       );
     }
-    if (type === 'PRE_TRIP_DEFECT') {
+    if (type === 'PRE_TRIP_DEFECT' || type === 'POST_TRIP_DEFECT') {
       const version = payload.checklistVersion;
+      const severityByVersion =
+        type === 'PRE_TRIP_DEFECT'
+          ? PRE_TRIP_SEVERITY_BY_VERSION
+          : POST_TRIP_SEVERITY_BY_VERSION;
       const allowedCodes =
-        typeof version === 'string'
-          ? PRE_TRIP_SEVERITY_BY_VERSION[version]
-          : undefined;
+        typeof version === 'string' ? severityByVersion[version] : undefined;
       const failedItems = payload.failedItems;
       if (
         !isUtcInstant(payload.completedAt) ||
@@ -120,7 +134,7 @@ export class BmsOperationalHandoffsService {
         failedItems.length > 100
       )
         throw new BadRequestException(
-          'Pre-trip evidence has an invalid inspection, checklist version, or completion timestamp.',
+          'Inspection evidence has an invalid inspection, checklist version, or completion timestamp.',
         );
       const seenCodes = new Set<string>();
       for (const item of failedItems) {
@@ -139,7 +153,7 @@ export class BmsOperationalHandoffsService {
             (typeof candidate.note !== 'string' || candidate.note.length > 500))
         )
           throw new BadRequestException(
-            'Pre-trip evidence contains an unknown, duplicate, or incorrectly classified failed item.',
+            'Inspection evidence contains an unknown, duplicate, or incorrectly classified failed item.',
           );
         seenCodes.add(candidate.itemCode as string);
       }
@@ -163,14 +177,19 @@ export class BmsOperationalHandoffsService {
     return this.prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`bms-handoff:event:${eventId.toLowerCase()}`}, 0))`;
+        const isInspectionDefect =
+          type === 'PRE_TRIP_DEFECT' || type === 'POST_TRIP_DEFECT';
         const sourceRecordId =
           type === 'TRIP_ODOMETER'
             ? String(payload.tripId)
-            : type === 'PRE_TRIP_DEFECT'
+            : isInspectionDefect
               ? String(payload.inspectionId)
               : undefined;
         if (sourceRecordId) {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`bms-handoff:source:${type}:${sourceRecordId}`}, 0))`;
+          const sourceType = isInspectionDefect
+            ? 'INSPECTION_DEFECT'
+            : 'TRIP_ODOMETER';
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`bms-handoff:source:${sourceType}:${sourceRecordId}`}, 0))`;
         }
         if (summary) {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`bms-handoff:summary:${summary.id}`}, 0))`;
@@ -207,7 +226,7 @@ export class BmsOperationalHandoffsService {
           >`
           SELECT id, vehicle_id, payload, status
           FROM bms_operational_handoffs
-          WHERE handoff_type = ${type}
+          WHERE handoff_type ${isInspectionDefect ? Prisma.raw("IN ('PRE_TRIP_DEFECT', 'POST_TRIP_DEFECT')") : Prisma.raw("= 'TRIP_ODOMETER'")}
             AND payload->>${type === 'TRIP_ODOMETER' ? 'tripId' : 'inspectionId'} = ${sourceRecordId}
           ORDER BY received_at ASC
           LIMIT 1
@@ -295,7 +314,11 @@ export class BmsOperationalHandoffsService {
           },
           select: { id: true, status: true },
         });
-        if (type === 'TRIP_ODOMETER' || type === 'PRE_TRIP_DEFECT') {
+        if (
+          type === 'TRIP_ODOMETER' ||
+          type === 'PRE_TRIP_DEFECT' ||
+          type === 'POST_TRIP_DEFECT'
+        ) {
           const recipients = await tx.vmmsPerson.findMany({
             where: {
               isActive: true,
@@ -315,15 +338,18 @@ export class BmsOperationalHandoffsService {
           if (eligible.length) {
             const odometerKm = payload.odometerKm;
             const isOdometer = type === 'TRIP_ODOMETER';
+            const isPostTrip = type === 'POST_TRIP_DEFECT';
             await tx.notification.createMany({
               data: eligible.map((person) => ({
                 userId: person.authUserId,
                 title: isOdometer
                   ? 'BMS trip odometer evidence received'
-                  : 'BMS pre-trip defect report received',
+                  : isPostTrip
+                    ? 'BMS post-trip defect report received'
+                    : 'BMS pre-trip defect report received',
                 message: isOdometer
                   ? `${vehicle.plateNumber} has a completed-trip odometer reading${typeof odometerKm === 'number' ? ` of ${odometerKm.toLocaleString()} km` : ''} awaiting Operations review. The vehicle master reading has not changed.`
-                  : `${vehicle.plateNumber} has failed pre-trip inspection evidence awaiting Operations review.`,
+                  : `${vehicle.plateNumber} has failed ${isPostTrip ? 'post-trip' : 'pre-trip'} inspection evidence awaiting Operations review.`,
                 type: 'info',
                 category: 'INTEGRATION',
                 eventCode: isOdometer

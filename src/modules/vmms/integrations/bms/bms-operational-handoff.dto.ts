@@ -65,6 +65,23 @@ export class BmsPreTripInspectionDto {
   failedItems!: BmsPreTripFailedItemDto[];
 }
 
+export class BmsPostTripInspectionDto {
+  @IsUUID() eventId!: string;
+  @IsString() @IsNotEmpty() @MaxLength(120) inspectionId!: string;
+  @IsString() @IsNotEmpty() @MaxLength(120) tripId!: string;
+  @IsUUID() vmmsVehicleId!: string;
+  @IsString() @IsNotEmpty() @MaxLength(100) checklistVersion!: string;
+  @IsDateString()
+  @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/)
+  completedAt!: string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => BmsPreTripFailedItemDto)
+  failedItems!: BmsPreTripFailedItemDto[];
+}
+
 export class BmsHandoffDecisionDto {
   @IsIn(['CONFIRMED', 'DISMISSED']) decision!: 'CONFIRMED' | 'DISMISSED';
   @IsOptional() @IsString() @MaxLength(1000) reason?: string;

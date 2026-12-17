@@ -273,7 +273,13 @@ export class FuelService {
     tx: Prisma.TransactionClient,
     fillUpId: string,
     actorId: string,
-    event: { title: string; message: string; eventCode: string; type: string; dedupeKey: string },
+    event: {
+      title: string;
+      message: string;
+      eventCode: string;
+      type: string;
+      dedupeKey: string;
+    },
   ) {
     const people = await tx.vmmsPerson.findMany({
       where: {
@@ -285,7 +291,8 @@ export class FuelService {
       select: { authUserId: true, roles: true, temporaryRoles: true },
     });
     const recipients = people.filter(
-      (person) => person.roles.includes('ADMIN') &&
+      (person) =>
+        person.roles.includes('ADMIN') &&
         !person.temporaryRoles.includes('ADMIN') &&
         person.authUserId !== actorId,
     );
@@ -310,20 +317,28 @@ export class FuelService {
     tx: Prisma.TransactionClient,
     userId: string,
     fillUpId: string,
-    event: { title: string; message: string; eventCode: string; type: string; dedupeKey: string },
+    event: {
+      title: string;
+      message: string;
+      eventCode: string;
+      type: string;
+      dedupeKey: string;
+    },
   ) {
     await tx.notification.createMany({
-      data: [{
-        userId,
-        title: event.title,
-        message: event.message,
-        type: event.type,
-        category: 'FUEL',
-        eventCode: event.eventCode,
-        actionType: 'FUEL_MANAGEMENT',
-        actionTargetId: fillUpId,
-        dedupeKey: `${event.dedupeKey}:${userId}`,
-      }],
+      data: [
+        {
+          userId,
+          title: event.title,
+          message: event.message,
+          type: event.type,
+          category: 'FUEL',
+          eventCode: event.eventCode,
+          actionType: 'FUEL_MANAGEMENT',
+          actionTargetId: fillUpId,
+          dedupeKey: `${event.dedupeKey}:${userId}`,
+        },
+      ],
       skipDuplicates: true,
     });
   }
@@ -1424,10 +1439,7 @@ export class FuelService {
   ) {
     this.require(actor, 'ADMIN');
     const reason = input.reason?.trim() ?? '';
-    if (
-      input.decision === 'REJECT' &&
-      (!reason || reason.length > 2000)
-    ) {
+    if (input.decision === 'REJECT' && (!reason || reason.length > 2000)) {
       throw new BadRequestException(
         'A rejection reason of 1 to 2000 characters is required.',
       );
@@ -1651,7 +1663,11 @@ export class FuelService {
         },
       });
       const efficiency = await this.efficiencyFor(tx, updated as FuelEntry);
-      const prior = await this.priorEfficiencies(tx, updated.vehicleId, updated);
+      const prior = await this.priorEfficiencies(
+        tx,
+        updated.vehicleId,
+        updated,
+      );
       const average = prior.length
         ? prior.reduce((sum, value) => sum + value, 0) / prior.length
         : null;
