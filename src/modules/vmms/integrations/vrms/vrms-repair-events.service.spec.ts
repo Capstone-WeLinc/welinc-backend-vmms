@@ -22,6 +22,13 @@ const vehicleId = '23d53ff4-919c-4420-a7d3-83d077c2b93a';
 const scheduleId = '96ac6f8e-a232-411d-80d8-1a26517d31e2';
 const occurredAt = '2026-11-27T00:00:00.000Z';
 
+const maintenanceSchedulesMock = () => ({
+  syncIndependentRepairHolds: jest.fn().mockResolvedValue(undefined),
+  returnToChiefForFinalVerificationFromVrmsEvent: jest
+    .fn()
+    .mockResolvedValue(undefined),
+});
+
 describe('VrmsRepairEventsService referral outcomes', () => {
   let service: VrmsRepairEventsService;
   let prisma: { $transaction: jest.Mock };
@@ -93,7 +100,7 @@ describe('VrmsRepairEventsService referral outcomes', () => {
     };
     service = new VrmsRepairEventsService(
       prisma as unknown as PrismaService,
-      {} as MaintenanceSchedulesService,
+      maintenanceSchedulesMock() as unknown as MaintenanceSchedulesService,
       {} as BmsAvailabilityService,
     );
   });
@@ -226,7 +233,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     };
     const service = new VrmsRepairEventsService(
       prisma as unknown as PrismaService,
-      {} as MaintenanceSchedulesService,
+      maintenanceSchedulesMock() as unknown as MaintenanceSchedulesService,
       {} as BmsAvailabilityService,
     );
     const staleEvent = {
@@ -324,7 +331,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const availability = { recordStatusChange: jest.fn() };
     const service = new VrmsRepairEventsService(
       prisma as unknown as PrismaService,
-      {} as MaintenanceSchedulesService,
+      maintenanceSchedulesMock() as unknown as MaintenanceSchedulesService,
       availability as unknown as BmsAvailabilityService,
     );
 
@@ -443,6 +450,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
       $transaction: jest.fn((callback) => callback(transaction)),
     };
     const maintenanceSchedules = {
+      syncIndependentRepairHolds: jest.fn().mockResolvedValue(undefined),
       returnToChiefForFinalVerificationFromVrmsEvent: jest.fn(),
     };
     const availability = { recordStatusChange: jest.fn() };
@@ -571,7 +579,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const availability = { recordStatusChange: jest.fn() };
     const service = new VrmsRepairEventsService(
       prisma as unknown as PrismaService,
-      {} as MaintenanceSchedulesService,
+      maintenanceSchedulesMock() as unknown as MaintenanceSchedulesService,
       availability as unknown as BmsAvailabilityService,
     );
     const ticketEvent = {
@@ -705,7 +713,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const availability = { recordStatusChange: jest.fn() };
     const service = new VrmsRepairEventsService(
       prisma as unknown as PrismaService,
-      {} as MaintenanceSchedulesService,
+      maintenanceSchedulesMock() as unknown as MaintenanceSchedulesService,
       availability as unknown as BmsAvailabilityService,
     );
     const ticketEvent = {
@@ -811,7 +819,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const availability = { recordStatusChange: jest.fn() };
     const service = new VrmsRepairEventsService(
       prisma as unknown as PrismaService,
-      {} as MaintenanceSchedulesService,
+      maintenanceSchedulesMock() as unknown as MaintenanceSchedulesService,
       availability as unknown as BmsAvailabilityService,
     );
     const ticketEvent = {
@@ -889,7 +897,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const availability = { recordStatusChange: jest.fn() };
     const service = new VrmsRepairEventsService(
       prisma as unknown as PrismaService,
-      {} as MaintenanceSchedulesService,
+      maintenanceSchedulesMock() as unknown as MaintenanceSchedulesService,
       availability as unknown as BmsAvailabilityService,
     );
     const ticketEvent = {

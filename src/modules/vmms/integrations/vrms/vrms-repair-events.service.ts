@@ -313,6 +313,11 @@ export class VrmsRepairEventsService {
                 lastOccurredAt: occurredAt,
               },
             });
+            await this.maintenanceSchedules.syncIndependentRepairHolds(
+              tx,
+              vehicleId,
+              vehicle.plateNumber,
+            );
             await this.setVehicleStatus(
               tx,
               vehicleId,
@@ -413,6 +418,11 @@ export class VrmsRepairEventsService {
                 lastOccurredAt: occurredAt,
               },
             });
+            await this.maintenanceSchedules.syncIndependentRepairHolds(
+              tx,
+              vehicleId,
+              vehicle.plateNumber,
+            );
             if (event.eventType !== VrmsRepairEventType.LINKS_UPDATED) {
               await this.recomputeVehicleStatus(
                 tx,

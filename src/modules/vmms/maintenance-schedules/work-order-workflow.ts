@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { MaintenanceSchedule, MaintenanceStatus } from '@prisma/client';
 import { ScheduleActor } from './schedule-access';
 import { getWorkOrderStartDateError } from './work-order-start-date';
@@ -171,6 +175,7 @@ export function applyWorkOrderWorkflow(
     ![
       'SAVE',
       'START',
+      'RESUME',
       'SUBMIT',
       'APPROVE',
       'REJECT',
@@ -179,6 +184,34 @@ export function applyWorkOrderWorkflow(
     ].includes(intent as string)
   )
     throw new BadRequestException('Invalid workflow action.');
+  const repairHold = isRecord(prior.maintenanceRepairHold)
+    ? prior.maintenanceRepairHold
+    : null;
+  if (intent === 'RESUME') {
+    if (!mechanic)
+      throw new ForbiddenException(
+        'Only the assigned mechanic can resume a work order held for repair.',
+      );
+    if (!repairHold)
+      throw new BadRequestException('This work order is not held for repair.');
+    if (repairHold.state !== 'READY_TO_RESUME')
+      throw new ConflictException(
+        'This work order can resume after all vehicle repairs are closed.',
+      );
+    if (schedule.status !== MaintenanceStatus.IN_PROGRESS && !overdueInProgress)
+      throw new BadRequestException(
+        'Only an in-progress work order can resume after repair.',
+      );
+    delete progress.maintenanceRepairHold;
+    return { status, progress };
+  }
+  if (repairHold) {
+    const message =
+      repairHold.state === 'BLOCKED'
+        ? 'This work order is on hold while the vehicle repair is open.'
+        : 'Resume this work order before continuing maintenance.';
+    throw new ConflictException(message);
+  }
   if (chief) {
     if (!prior.mechanicSubmitted)
       throw new BadRequestException(

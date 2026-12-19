@@ -165,6 +165,7 @@ export class MaintenanceSchedulesService {
     schedule: Pick<MaintenanceSchedule, 'status' | 'workOrderProgress'>,
   ) {
     const progress = this.asProgressRecord(schedule.workOrderProgress);
+    this.assertNotRepairHeld(progress);
     const isCancelledMaintenanceLog =
       schedule.status === MaintenanceStatus.CANCELLED &&
       progress.maintenanceLogLocked === true;
@@ -176,6 +177,15 @@ export class MaintenanceSchedulesService {
         'Completed and Cancelled work orders are locked. An Admin must unlock the maintenance log before editing.',
       );
     }
+  }
+
+  private assertNotRepairHeld(progress: Record<string, unknown>) {
+    if (!isRecord(progress.maintenanceRepairHold)) return;
+    throw new ConflictException(
+      progress.maintenanceRepairHold.state === 'READY_TO_RESUME'
+        ? 'Resume this work order before continuing maintenance.'
+        : 'This work order is on hold while the vehicle repair is open.',
+    );
   }
 
   private assertMechanicActor(actor: ScheduleActor) {
@@ -336,6 +346,12 @@ export class MaintenanceSchedulesService {
   }
 
   private assertAttachmentWritable(schedule: MaintenanceSchedule) {
+    const progress = this.asProgressRecord(schedule.workOrderProgress);
+    if (isRecord(progress.maintenanceRepairHold)) {
+      throw new ConflictException(
+        'Attachments cannot be changed while this work order is held for vehicle repair.',
+      );
+    }
     if (
       schedule.status === MaintenanceStatus.COMPLETED ||
       schedule.status === MaintenanceStatus.CANCELLED
@@ -1749,6 +1765,9 @@ export class MaintenanceSchedulesService {
             'Only the assigned mechanic can request a schedule extension.',
           );
         }
+        this.assertNotRepairHeld(
+          this.asProgressRecord(schedule.workOrderProgress),
+        );
         if (!this.isExtensionEligible(schedule)) {
           throw new ConflictException(
             'Extensions are available only while assigned work is in progress.',
@@ -3415,6 +3434,37 @@ export class MaintenanceSchedulesService {
 
     const { schedule, nextSchedule } = await this.prisma
       .$transaction(async (tx) => {
+        if (action === 'RESUME') {
+          const vehicle = accessible.vehicleId?.trim()
+            ? await tx.vehicle.findFirst({
+                where: {
+                  plateNumber: accessible.vehicleId,
+                  deletedAt: null,
+                },
+                select: { id: true },
+              })
+            : null;
+          if (!vehicle) {
+            throw new ConflictException(
+              'The assigned vehicle is no longer available to resume this work order.',
+            );
+          }
+          await tx.$executeRaw`
+            SELECT pg_advisory_xact_lock(hashtextextended(${`vehicle:${vehicle.id}`}, 0))
+          `;
+          const openRepair = await tx.vrmsRepairIntegrationState.findFirst({
+            where: {
+              vehicleId: vehicle.id,
+              status: VrmsRepairIntegrationStatus.OPEN,
+            },
+            select: { repairTicketNumber: true, repairTicketId: true },
+          });
+          if (openRepair) {
+            throw new ConflictException(
+              `Cannot resume this work order while VRMS repair ${openRepair.repairTicketNumber ?? openRepair.repairTicketId} is open.`,
+            );
+          }
+        }
         if (action === 'START') {
           if (!accessible.vehicleId?.trim()) {
             throw new BadRequestException(
@@ -3928,6 +3978,103 @@ export class MaintenanceSchedulesService {
     this.logger.log(
       `Vehicle ${plateNumber} status synced: ${changed.previousStatus} → ${changed.newStatus} (schedule ${scheduleStatus})`,
     );
+  }
+
+  async syncIndependentRepairHolds(
+    tx: Prisma.TransactionClient,
+    vehicleId: string,
+    vehiclePlateNumber: string,
+  ): Promise<void> {
+    const openRepairs = await tx.vrmsRepairIntegrationState.findMany({
+      where: { vehicleId, status: VrmsRepairIntegrationStatus.OPEN },
+      select: { repairTicketId: true, repairTicketNumber: true },
+      orderBy: { repairTicketNumber: 'asc' },
+    });
+    const schedules = await tx.maintenanceSchedule.findMany({
+      where: {
+        vehicleId: vehiclePlateNumber,
+        deletedAt: null,
+        status: {
+          in: [MaintenanceStatus.IN_PROGRESS, MaintenanceStatus.OVERDUE],
+        },
+      },
+      select: {
+        id: true,
+        updatedAt: true,
+        status: true,
+        approvalStatus: true,
+        workOrderProgress: true,
+      },
+    });
+
+    for (const schedule of schedules) {
+      const progress = this.asProgressRecord(schedule.workOrderProgress);
+      const priorHold = isRecord(progress.maintenanceRepairHold)
+        ? progress.maintenanceRepairHold
+        : null;
+      const wasInProgress =
+        schedule.status === MaintenanceStatus.IN_PROGRESS ||
+        progress.overdueFromStatus === MaintenanceStatus.IN_PROGRESS;
+      const eligible =
+        wasInProgress &&
+        schedule.approvalStatus !== MaintenanceApprovalStatus.FOR_REPAIR &&
+        progress.mechanicSubmitted !== true;
+
+      if (openRepairs.length && eligible) {
+        const hold = {
+          state: 'BLOCKED',
+          repairTickets: openRepairs.map((repair) => ({
+            id: repair.repairTicketId,
+            number: repair.repairTicketNumber,
+          })),
+        };
+        if (
+          priorHold?.state === hold.state &&
+          JSON.stringify(priorHold.repairTickets) ===
+            JSON.stringify(hold.repairTickets)
+        ) {
+          continue;
+        }
+        await tx.maintenanceSchedule.updateMany({
+          where: {
+            id: schedule.id,
+            updatedAt: schedule.updatedAt,
+            deletedAt: null,
+          },
+          data: {
+            workOrderProgress: {
+              ...progress,
+              maintenanceRepairHold: hold,
+            },
+          },
+        });
+        continue;
+      }
+
+      if (!priorHold || priorHold.state === 'READY_TO_RESUME') continue;
+      const hold = openRepairs.length
+        ? {
+            state: 'BLOCKED',
+            repairTickets: openRepairs.map((repair) => ({
+              id: repair.repairTicketId,
+              number: repair.repairTicketNumber,
+            })),
+          }
+        : { state: 'READY_TO_RESUME', repairTickets: [] };
+      await tx.maintenanceSchedule.updateMany({
+        where: {
+          id: schedule.id,
+          updatedAt: schedule.updatedAt,
+          deletedAt: null,
+        },
+        data: {
+          workOrderProgress: {
+            ...progress,
+            maintenanceRepairHold: hold,
+          },
+        },
+      });
+    }
   }
 
   async returnToChiefForFinalVerificationFromVrmsEvent(
