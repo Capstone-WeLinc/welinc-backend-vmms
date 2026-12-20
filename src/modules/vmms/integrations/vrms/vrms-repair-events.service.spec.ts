@@ -34,6 +34,8 @@ describe('VrmsRepairEventsService referral outcomes', () => {
   let prisma: { $transaction: jest.Mock };
   let transaction: {
     $executeRaw: jest.Mock;
+    workflowHistoryEvent: { create: jest.Mock };
+    fuelAnomaly: { findUnique: jest.Mock };
     vrmsRepairReferralEventReceipt: {
       findUnique: jest.Mock;
       create: jest.Mock;
@@ -68,6 +70,12 @@ describe('VrmsRepairEventsService referral outcomes', () => {
   beforeEach(() => {
     transaction = {
       $executeRaw: jest.fn().mockResolvedValue(0),
+      workflowHistoryEvent: { create: jest.fn() },
+      fuelAnomaly: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 'anomaly-id', status: 'OPEN' }),
+      },
       vrmsRepairReferralEventReceipt: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
@@ -213,6 +221,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const repairTicketId = 'ee3d6c66-1d30-4c38-9f31-1d8e13b78816';
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(0),
+      workflowHistoryEvent: { create: jest.fn() },
       vrmsRepairEventReceipt: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
@@ -282,6 +291,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     } satisfies VrmsRepairEventDto;
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(0),
+      workflowHistoryEvent: { create: jest.fn() },
       vrmsRepairEventReceipt: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
@@ -323,7 +333,12 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
         ]),
       },
       outsourcedProvider: { findFirst: jest.fn() },
-      vrmsRepairOdometerReview: { create: jest.fn() },
+      vrmsRepairOdometerReview: {
+        create: jest.fn(),
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValue({ id: 'odometer-review-id' }),
+      },
     };
     const prisma = {
       $transaction: jest.fn((callback) => callback(transaction)),
@@ -401,6 +416,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     };
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(0),
+      workflowHistoryEvent: { create: jest.fn() },
       vrmsRepairEventReceipt: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
@@ -444,7 +460,12 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
         findMany: jest.fn().mockResolvedValue([schedule]),
       },
       outsourcedProvider: { findFirst: jest.fn() },
-      vrmsRepairOdometerReview: { create: jest.fn() },
+      vrmsRepairOdometerReview: {
+        create: jest.fn(),
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValue({ id: 'odometer-review-id' }),
+      },
     };
     const prisma = {
       $transaction: jest.fn((callback) => callback(transaction)),
@@ -504,6 +525,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const previousOccurredAt = new Date('2026-11-26T00:00:00.000Z');
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(0),
+      workflowHistoryEvent: { create: jest.fn() },
       vrmsRepairEventReceipt: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
@@ -646,6 +668,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const previousOccurredAt = new Date('2026-11-26T00:00:00.000Z');
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(0),
+      workflowHistoryEvent: { create: jest.fn() },
       vrmsRepairEventReceipt: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
@@ -768,6 +791,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const fuelReferralId = '9c6f18ab-4b9e-4e31-bdf9-4c826a44ae6d';
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(0),
+      workflowHistoryEvent: { create: jest.fn() },
       vrmsRepairEventReceipt: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
@@ -794,6 +818,11 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
       },
       fuelFillUp: {
         findUnique: jest.fn().mockResolvedValue({ vehicleId }),
+      },
+      fuelAnomaly: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 'anomaly-id', status: 'OPEN' }),
       },
       vehicle: {
         findFirst: jest.fn().mockResolvedValue({
@@ -862,6 +891,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
     const replacementTicketId = '4bf4627c-b22b-4754-83d9-aa0bf7a71b4a';
     const transaction = {
       $executeRaw: jest.fn().mockResolvedValue(0),
+      workflowHistoryEvent: { create: jest.fn() },
       vrmsRepairEventReceipt: {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),

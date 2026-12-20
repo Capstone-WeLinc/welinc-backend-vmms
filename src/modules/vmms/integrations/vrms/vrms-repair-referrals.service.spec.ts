@@ -235,6 +235,7 @@ describe('VrmsRepairReferralsService', () => {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
       },
+      workflowHistoryEvent: { create: jest.fn() },
     };
     prisma.$transaction.mockImplementation((callback) => callback(tx));
 

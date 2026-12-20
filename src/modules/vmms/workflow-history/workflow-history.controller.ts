@@ -38,7 +38,8 @@ export class WorkflowHistoryController {
   @Roles(UserRole.ADMIN, UserRole.OPERATIONS)
   reviewHistory(@Query('page') pageInput?: string) {
     const pageValue = pageInput === undefined ? 0 : Number(pageInput);
-    const page = Number.isSafeInteger(pageValue) && pageValue >= 0 ? pageValue : 0;
+    const page =
+      Number.isSafeInteger(pageValue) && pageValue >= 0 ? pageValue : 0;
     return this.prisma.workflowHistoryEvent.findMany({
       where: { subjectType: { in: reviewSubjectTypes } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

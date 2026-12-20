@@ -316,7 +316,10 @@ export class BmsOperationalHandoffsService {
                   source: 'BMS',
                   fromStatus: item.status,
                   toStatus: 'SUPERSEDED',
-                  details: { revision: item.revision, supersededByRevision: summary.revision },
+                  details: {
+                    revision: item.revision,
+                    supersededByRevision: summary.revision,
+                  },
                 })),
               });
             }

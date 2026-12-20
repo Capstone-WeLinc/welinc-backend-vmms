@@ -472,7 +472,10 @@ export class VrmsRepairEventsService {
                 eventType: 'RECEIVED',
                 source: 'VRMS',
                 toStatus: 'PENDING',
-                details: { vehicleId, serviceOdometerReading: event.serviceOdometerReading },
+                details: {
+                  vehicleId,
+                  serviceOdometerReading: event.serviceOdometerReading,
+                },
               },
             });
           }
@@ -876,7 +879,8 @@ export class VrmsRepairEventsService {
       });
       if (
         referral.source === VmmsRepairReferralSource.FUEL_ANOMALY &&
-        referral.fuelTransactionId && referral.status !== VmmsRepairReferralStatus.ACCEPTED
+        referral.fuelTransactionId &&
+        referral.status !== VmmsRepairReferralStatus.ACCEPTED
       ) {
         const anomaly = await tx.fuelAnomaly.findUnique({
           where: { fillUpId: referral.fuelTransactionId },
@@ -891,7 +895,11 @@ export class VrmsRepairEventsService {
               source: 'VRMS',
               fromStatus: anomaly.status,
               toStatus: anomaly.status,
-              details: { referralId: referral.id, repairTicketNumber, repairStatus },
+              details: {
+                referralId: referral.id,
+                repairTicketNumber,
+                repairStatus,
+              },
             },
           });
         }

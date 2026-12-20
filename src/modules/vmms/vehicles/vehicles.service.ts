@@ -1152,7 +1152,10 @@ export class VehiclesService {
               actorRole: 'OPERATIONS',
               fromStatus: 'PENDING',
               toStatus: decision,
-              details: { vehicleId: review.vehicleId, serviceOdometerReading: review.serviceOdometerReading },
+              details: {
+                vehicleId: review.vehicleId,
+                serviceOdometerReading: review.serviceOdometerReading,
+              },
             },
           });
 
@@ -1498,29 +1501,31 @@ export class VehiclesService {
     plateNumber: string,
   ) {
     const normalizedPlate = plateNumber.toUpperCase().replace(/\s+/g, '');
-    return tx.vrmsVehicleRegisterRequest.findMany({
-      where: { normalizedPlate, status: 'WAITING' },
-      select: { requestId: true },
-    }).then(async (requests) => {
-      const updated = await tx.vrmsVehicleRegisterRequest.updateMany({
-      where: { normalizedPlate, status: 'WAITING' },
-      data: { status: 'READY', vehicleId },
-      });
-      if (updated.count) {
-        await tx.workflowHistoryEvent.createMany({
-          data: requests.map((request) => ({
-            subjectType: 'VRMS_REGISTER_REQUEST',
-            subjectId: request.requestId,
-            eventType: 'READY',
-            source: 'VMMS',
-            fromStatus: 'WAITING',
-            toStatus: 'READY',
-            details: { vehicleId, plateNumber },
-          })),
+    return tx.vrmsVehicleRegisterRequest
+      .findMany({
+        where: { normalizedPlate, status: 'WAITING' },
+        select: { requestId: true },
+      })
+      .then(async (requests) => {
+        const updated = await tx.vrmsVehicleRegisterRequest.updateMany({
+          where: { normalizedPlate, status: 'WAITING' },
+          data: { status: 'READY', vehicleId },
         });
-      }
-      return updated;
-    });
+        if (updated.count) {
+          await tx.workflowHistoryEvent.createMany({
+            data: requests.map((request) => ({
+              subjectType: 'VRMS_REGISTER_REQUEST',
+              subjectId: request.requestId,
+              eventType: 'READY',
+              source: 'VMMS',
+              fromStatus: 'WAITING',
+              toStatus: 'READY',
+              details: { vehicleId, plateNumber },
+            })),
+          });
+        }
+        return updated;
+      });
   }
 
   private async assertActiveGarage(garageId?: string): Promise<void> {

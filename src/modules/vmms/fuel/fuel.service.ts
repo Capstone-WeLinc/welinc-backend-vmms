@@ -2031,7 +2031,11 @@ export class FuelService {
             actorId: actor.sub,
             actorEmail: actor.email,
             actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
-            details: { attachmentId, name: attachment.name, contentType: file.mimetype },
+            details: {
+              attachmentId,
+              name: attachment.name,
+              contentType: file.mimetype,
+            },
           },
         });
         return attachment;

@@ -257,6 +257,9 @@ describe('Fuel baseline and void API behavior', () => {
         return Promise.resolve(data);
       }),
     },
+    workflowHistoryEvent: {
+      create: jest.fn().mockResolvedValue({}),
+    },
     $queryRaw: jest.fn(),
     $transaction: jest.fn((callback: (tx: any) => unknown) => callback(prisma)),
   };

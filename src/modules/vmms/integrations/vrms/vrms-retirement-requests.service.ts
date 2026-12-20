@@ -189,7 +189,7 @@ export class VrmsRetirementRequestsService {
             repairTicketNumber,
             reason,
             estimatedRepairCost,
-          } as Prisma.InputJsonObject,
+          },
         },
       });
       return { accepted: true, duplicate: false };

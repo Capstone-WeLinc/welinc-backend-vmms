@@ -14,6 +14,9 @@ const operationsActor = {
 
 describe('VehiclesService VRMS odometer reviews', () => {
   const transaction = {
+    workflowHistoryEvent: {
+      create: jest.fn(),
+    },
     vrmsRepairOdometerReview: {
       findUnique: jest.fn(),
       updateMany: jest.fn(),
