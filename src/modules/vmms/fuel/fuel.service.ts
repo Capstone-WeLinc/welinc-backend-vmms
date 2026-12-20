@@ -27,7 +27,10 @@ import type {
   UpdateFuelStationDto,
 } from './fuel.dto';
 import { computeFuelEfficiency, isFuelEfficiencyAnomaly } from './fuel-math';
-import { MAX_FUEL_ANOMALY_ATTACHMENT_BYTES } from './fuel.constants';
+import {
+  MAX_FUEL_ANOMALY_ATTACHMENT_BYTES,
+  MAX_FUEL_ANOMALY_ATTACHMENTS,
+} from './fuel.constants';
 import {
   type FuelReceiptFile,
   validateFuelReceiptFile,
@@ -1987,6 +1990,13 @@ export class FuelService {
       throw new BadRequestException(
         'Formal report attachments are available from Day 3.',
       );
+    const attachmentCount = await this.prisma.fuelAnomalyAttachment.count({
+      where: { anomalyId: id },
+    });
+    if (attachmentCount >= MAX_FUEL_ANOMALY_ATTACHMENTS)
+      throw new ConflictException(
+        `A fuel anomaly can have up to ${MAX_FUEL_ANOMALY_ATTACHMENTS} attachments.`,
+      );
     const extension = extname(file.originalname).toLowerCase();
     const allowed: Record<string, string> = {
       '.pdf': 'application/pdf',
@@ -2004,6 +2014,28 @@ export class FuelService {
     await fileStorage.put(storageName, file.buffer, file.mimetype);
     try {
       const saved = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT id
+          FROM fuel_anomalies
+          WHERE id = ${id}::uuid
+          FOR UPDATE
+        `;
+        const currentAnomaly = await tx.fuelAnomaly.findUnique({
+          where: { id },
+        });
+        if (!currentAnomaly || currentAnomaly.status !== 'OPEN')
+          throw new NotFoundException('Open fuel anomaly not found.');
+        if (Date.now() - currentAnomaly.createdAt.getTime() < 3 * 86400000)
+          throw new BadRequestException(
+            'Formal report attachments are available from Day 3.',
+          );
+        const currentAttachmentCount = await tx.fuelAnomalyAttachment.count({
+          where: { anomalyId: id },
+        });
+        if (currentAttachmentCount >= MAX_FUEL_ANOMALY_ATTACHMENTS)
+          throw new ConflictException(
+            `A fuel anomaly can have up to ${MAX_FUEL_ANOMALY_ATTACHMENTS} attachments.`,
+          );
         const attachment = await tx.fuelAnomalyAttachment.create({
           data: {
             id: attachmentId,
@@ -2043,6 +2075,92 @@ export class FuelService {
       return saved;
     } catch (error) {
       await fileStorage.delete(storageName).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async deleteAnomalyAttachment(
+    anomalyId: string,
+    attachmentId: string,
+    actor: FuelActor,
+  ) {
+    this.require(actor, 'OPERATIONS');
+    const fileStorage = this.fileStorage();
+    let storageName: string | null = null;
+    let contentType: string | null = null;
+    let fileBytes: Buffer | null = null;
+    let storageDeleted = false;
+
+    try {
+      const deleted = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT id
+          FROM fuel_anomalies
+          WHERE id = ${anomalyId}::uuid
+          FOR UPDATE
+        `;
+        const attachment = await tx.fuelAnomalyAttachment.findFirst({
+          where: { id: attachmentId, anomalyId },
+        });
+        if (!attachment)
+          throw new NotFoundException('Fuel anomaly attachment not found.');
+        const extension = extname(attachment.storageName).toLowerCase();
+        if (
+          attachment.storageName !==
+            `fuel-anomalies/${anomalyId}/${attachment.id}${extension}` ||
+          !['.pdf', '.jpg', '.jpeg', '.png'].includes(extension)
+        )
+          throw new NotFoundException('Fuel anomaly attachment not found.');
+
+        storageName = attachment.storageName;
+        contentType = attachment.contentType;
+        fileBytes = await fileStorage.get(storageName);
+        await fileStorage.delete(storageName);
+        storageDeleted = true;
+
+        const result = await tx.fuelAnomalyAttachment.deleteMany({
+          where: { id: attachmentId, anomalyId },
+        });
+        if (result.count !== 1)
+          throw new NotFoundException('Fuel anomaly attachment not found.');
+
+        const anomaly = await tx.fuelAnomaly.findUnique({
+          where: { id: anomalyId },
+          select: { fillUpId: true },
+        });
+        if (!anomaly) throw new NotFoundException('Fuel anomaly not found.');
+        await tx.fuelAuditLog.create({
+          data: {
+            fillUpId: anomaly.fillUpId,
+            actorId: actor.sub,
+            actorEmail: actor.email,
+            action: 'ANOMALY_ATTACHMENT_REMOVED',
+            details: { anomalyId, attachmentId, name: attachment.name },
+          },
+        });
+        await tx.workflowHistoryEvent.create({
+          data: {
+            subjectType: 'FUEL_ANOMALY',
+            subjectId: anomalyId,
+            eventType: 'ATTACHMENT_REMOVED',
+            actorId: actor.sub,
+            actorEmail: actor.email,
+            actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
+            details: {
+              attachmentId,
+              name: attachment.name,
+              contentType: attachment.contentType,
+            },
+          },
+        });
+        return true;
+      });
+      return { deleted };
+    } catch (error) {
+      if (storageDeleted && storageName && contentType && fileBytes)
+        await fileStorage
+          .put(storageName, fileBytes, contentType)
+          .catch(() => undefined);
       throw error;
     }
   }
