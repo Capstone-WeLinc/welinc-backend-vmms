@@ -48,6 +48,9 @@ export const BMS_AVAILABILITY_TOKENS = Symbol('BMS_AVAILABILITY_TOKENS');
 /** VMMS's token for BMS fleet-change invalidations. */
 export const BMS_FLEET_CHANGE_TOKENS = Symbol('BMS_FLEET_CHANGE_TOKENS');
 
+/** VMMS's token for BMS's transient in-transit fleet read. */
+export const BMS_IN_TRANSIT_TOKENS = Symbol('BMS_IN_TRANSIT_TOKENS');
+
 /** VMMS's token for VRMS fleet-change invalidations. */
 export const VRMS_FLEET_CHANGE_TOKENS = Symbol('VRMS_FLEET_CHANGE_TOKENS');
 
@@ -231,6 +234,21 @@ export function readVerifyConfig(
       },
     },
     {
+      provide: BMS_IN_TRANSIT_TOKENS,
+      inject: [VERIFY_CONFIG, ASSERTION_SIGNER],
+      useFactory: (verify: VerifyConfig, signer: AssertionSigner) => {
+        const logger = new Logger('ServiceToken');
+        return new ServiceTokenClient({
+          tokenUrl: `${verify.internalUrl}/auth/token`,
+          signer,
+          audience: 'BMS',
+          scope: 'fleet.in-transit.read',
+          onError: (reason) =>
+            logger.warn(`could not get a BMS in-transit token: ${reason}`),
+        });
+      },
+    },
+    {
       provide: VRMS_FLEET_CHANGE_TOKENS,
       inject: [VERIFY_CONFIG, ASSERTION_SIGNER],
       useFactory: (verify: VerifyConfig, signer: AssertionSigner) => {
@@ -258,6 +276,7 @@ export function readVerifyConfig(
     VRMS_STATUS_TOKENS,
     BMS_AVAILABILITY_TOKENS,
     BMS_FLEET_CHANGE_TOKENS,
+    BMS_IN_TRANSIT_TOKENS,
     VRMS_FLEET_CHANGE_TOKENS,
   ],
 })

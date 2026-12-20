@@ -9,6 +9,7 @@ import { SystemType, UserRole } from '@prisma/client';
 import request from 'supertest';
 import * as XLSX from 'xlsx';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
+import { BmsInTransitReadService } from '../integrations/bms/bms-in-transit-read.service';
 import { VrmsRepairReadsService } from '../integrations/vrms/vrms-repair-reads.service';
 import { VehiclesController } from './vehicles.controller';
 import { VehiclesService } from './vehicles.service';
@@ -39,6 +40,7 @@ describe('vehicle HTTP permissions', () => {
     previewOdometerExcel: jest.fn(),
     saveOdometerImportRows: jest.fn(),
   };
+  const bmsInTransit = { getVehicleIds: jest.fn().mockReturnValue([]) };
   const writes: ['post' | 'patch' | 'delete', string, keyof typeof service][] =
     [
       ['post', '/vehicles', 'create'],
@@ -66,6 +68,7 @@ describe('vehicle HTTP permissions', () => {
       providers: [
         { provide: VehiclesService, useValue: service },
         { provide: VrmsRepairReadsService, useValue: {} },
+        { provide: BmsInTransitReadService, useValue: bmsInTransit },
       ],
     })
       .overrideGuard(JwtAuthGuard)

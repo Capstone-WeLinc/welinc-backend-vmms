@@ -34,6 +34,7 @@ import { UpdateOdometerDto } from './dto/update-odometer.dto';
 import { UpdateVehicleDto } from './dto/update-vehicle.dto';
 import { UpdateVehicleMaintenanceDefaultsDto } from './dto/update-vehicle-maintenance-defaults.dto';
 import { VrmsRepairReadsService } from '../integrations/vrms/vrms-repair-reads.service';
+import { BmsInTransitReadService } from '../integrations/bms/bms-in-transit-read.service';
 import type { ScheduleActor } from '../maintenance-schedules/schedule-access';
 
 @Controller('vehicles')
@@ -44,6 +45,7 @@ export class VehiclesController {
   constructor(
     private readonly vehiclesService: VehiclesService,
     private readonly repairReads: VrmsRepairReadsService,
+    private readonly bmsInTransit: BmsInTransitReadService,
   ) {}
 
   @Roles(
@@ -55,6 +57,18 @@ export class VehiclesController {
   @Get()
   async list(@Query('activeOnly') activeOnly?: string) {
     return this.vehiclesService.findAll(activeOnly === 'true');
+  }
+
+  @Roles(
+    UserRole.ADMIN,
+    UserRole.OPERATIONS,
+    UserRole.CHIEF_MECHANIC,
+    UserRole.MECHANIC,
+  )
+  @Get('in-transit')
+  inTransit(@Res({ passthrough: true }) response: Response) {
+    response.setHeader('Cache-Control', 'no-store');
+    return { vehicleIds: this.bmsInTransit.getVehicleIds() };
   }
 
   @Roles(UserRole.OPERATIONS)

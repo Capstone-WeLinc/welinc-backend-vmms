@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import { SystemType, UserRole } from '@prisma/client';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
+import { BmsInTransitReadService } from '../integrations/bms/bms-in-transit-read.service';
 import { VrmsRepairReadsService } from '../integrations/vrms/vrms-repair-reads.service';
 import { VehiclesController } from './vehicles.controller';
 import { VehiclesService } from './vehicles.service';
@@ -25,6 +26,10 @@ describe('VehiclesController bulk odometer endpoint', () => {
       providers: [
         { provide: VehiclesService, useValue: service },
         { provide: VrmsRepairReadsService, useValue: {} },
+        {
+          provide: BmsInTransitReadService,
+          useValue: { getVehicleIds: () => [] },
+        },
       ],
     })
       .overrideGuard(JwtAuthGuard)
