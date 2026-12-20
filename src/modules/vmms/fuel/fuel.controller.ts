@@ -312,6 +312,14 @@ export class FuelController {
     return this.fuel.reviewChangeRequest(id, requestId, body, req.user);
   }
   @Roles(UserRole.ADMIN, UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC)
+  @Get('anomalies/:id/history')
+  anomalyHistory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user: FuelActor },
+  ) {
+    return this.fuel.anomalyHistory(id, req.user);
+  }
+  @Roles(UserRole.ADMIN, UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC)
   @Get('anomalies')
   anomalies(
     @Req() req: { user: FuelActor },

@@ -55,6 +55,7 @@ describe('Maintenance schedule extensions', () => {
       createdAt: new Date('2026-05-20T12:00:00.000Z'),
     };
     tx = {
+      workflowHistoryEvent: { create: jest.fn().mockResolvedValue({}) },
       maintenanceSchedule: {
         findFirst: jest.fn().mockResolvedValue(schedule),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),

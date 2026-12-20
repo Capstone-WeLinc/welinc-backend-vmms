@@ -395,6 +395,7 @@ describe('submission through MaintenanceSchedulesService', () => {
   let service: MaintenanceSchedulesService;
   const prisma = {
     maintenanceSchedule: { findFirst: jest.fn(), update: jest.fn() },
+    vrmsRepairIntegrationState: { findFirst: jest.fn() },
     checklistItem: { findMany: jest.fn() },
     vehicle: {
       findFirst: jest.fn(),
@@ -408,6 +409,7 @@ describe('submission through MaintenanceSchedulesService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     prisma.maintenanceSchedule.findFirst.mockResolvedValue({ ...schedule });
+    prisma.vrmsRepairIntegrationState.findFirst.mockResolvedValue(null);
     prisma.maintenanceSchedule.update.mockImplementation(async ({ data }) => ({
       ...schedule,
       ...data,

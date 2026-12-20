@@ -8,6 +8,7 @@ describe('BmsOperationalHandoffsService', () => {
   const tx = {
     $executeRaw: jest.fn(),
     $queryRaw: jest.fn(),
+    workflowHistoryEvent: { create: jest.fn() },
     vehicle: { findFirst: jest.fn() },
     vmmsPerson: {
       findMany: jest

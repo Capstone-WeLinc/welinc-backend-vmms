@@ -17,7 +17,10 @@ describe('VehiclesService garage branch assignment', () => {
       updateMany: jest.fn(),
     },
     vrmsRepairIntegrationState: { findFirst: jest.fn() },
-    vrmsVehicleRegisterRequest: { updateMany: jest.fn() },
+    vrmsVehicleRegisterRequest: {
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
+    },
     vehicleAuditLog: { createMany: jest.fn(), findMany: jest.fn() },
     vehicle: {
       findMany: jest.fn(),
@@ -54,6 +57,7 @@ describe('VehiclesService garage branch assignment', () => {
     prisma.maintenanceSchedule.findMany.mockResolvedValue([]);
     prisma.maintenanceSchedule.findFirst.mockResolvedValue(null);
     prisma.vrmsRepairIntegrationState.findFirst.mockResolvedValue(null);
+    prisma.vrmsVehicleRegisterRequest.findMany.mockResolvedValue([]);
     prisma.vrmsVehicleRegisterRequest.updateMany.mockResolvedValue({
       count: 0,
     });

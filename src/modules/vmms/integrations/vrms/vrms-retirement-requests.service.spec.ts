@@ -81,6 +81,7 @@ describe('VrmsRetirementRequestsService', () => {
           status: VrmsRepairIntegrationStatus.OPEN,
         }),
       },
+      workflowHistoryEvent: { create: jest.fn() },
     };
     const prisma = {
       $transaction: jest.fn((callback) => callback(tx)),
@@ -165,6 +166,7 @@ describe('VrmsRetirementRequestsService', () => {
         update: jest.fn(),
       },
       vrmsRetirementDecisionOutbox: { create: jest.fn() },
+      workflowHistoryEvent: { create: jest.fn() },
     };
     const prisma = {
       $transaction: jest.fn((callback) => callback(tx)),

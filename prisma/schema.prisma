@@ -589,6 +589,27 @@ model BmsOperationalHandoff {
   @@map("bms_operational_handoffs")
 }
 
+model WorkflowHistoryEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  subjectType String   @map("subject_type") @db.VarChar(32)
+  subjectId   String   @map("subject_id") @db.Uuid
+  eventType   String   @map("event_type") @db.VarChar(48)
+  actorId     String?  @map("actor_id") @db.Uuid
+  actorEmail  String?  @map("actor_email") @db.VarChar(255)
+  actorRole   String?  @map("actor_role") @db.VarChar(30)
+  source      String   @default("VMMS") @db.VarChar(32)
+  reason      String?  @db.Text
+  fromStatus  String?  @map("from_status") @db.VarChar(32)
+  toStatus    String?  @map("to_status") @db.VarChar(32)
+  details     Json?    @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([subjectType, subjectId, createdAt, id])
+  @@index([subjectType, createdAt])
+  @@index([actorId, createdAt])
+  @@map("workflow_history_events")
+}
+
 model BmsMaintenanceHold {
   id            String                @id @default(uuid()) @db.Uuid
   holdRequestId String                @unique @map("hold_request_id") @db.Uuid
