@@ -15,7 +15,7 @@ const repairHold = {
   repairTickets: [{ id: 'repair-1', number: 'VR-100' }],
 };
 
-const schedule = {
+const scheduleFixture = {
   id: 'schedule-1',
   vehicleId: 'TRUCK-1',
   assignedMechanicId: mechanic.sub,
@@ -25,7 +25,8 @@ const schedule = {
     executionItems: [{ id: 'item-1', status: 'checked', note: 'Saved' }],
     maintenanceRepairHold: repairHold,
   },
-} as MaintenanceSchedule;
+};
+const schedule = scheduleFixture as unknown as MaintenanceSchedule;
 
 describe('independent repair hold workflow', () => {
   it('blocks stale mechanic saves while a repair is open', () => {
@@ -47,15 +48,15 @@ describe('independent repair hold workflow', () => {
 
   it('only lets the assigned mechanic explicitly resume a ready work order', () => {
     const readySchedule = {
-      ...schedule,
+      ...scheduleFixture,
       workOrderProgress: {
-        ...schedule.workOrderProgress,
+        ...scheduleFixture.workOrderProgress,
         maintenanceRepairHold: {
           state: 'READY_TO_RESUME',
           repairTickets: [],
         },
       },
-    } as MaintenanceSchedule;
+    } as unknown as MaintenanceSchedule;
 
     expect(() =>
       applyWorkOrderWorkflow(readySchedule, {}, 'RESUME', {
@@ -80,15 +81,15 @@ describe('independent repair hold workflow', () => {
 
   it('requires resume before edits after repair closure', () => {
     const readySchedule = {
-      ...schedule,
+      ...scheduleFixture,
       workOrderProgress: {
-        ...schedule.workOrderProgress,
+        ...scheduleFixture.workOrderProgress,
         maintenanceRepairHold: {
           state: 'READY_TO_RESUME',
           repairTickets: [],
         },
       },
-    } as MaintenanceSchedule;
+    } as unknown as MaintenanceSchedule;
 
     expect(() =>
       applyWorkOrderWorkflow(readySchedule, {}, 'SAVE', mechanic),
