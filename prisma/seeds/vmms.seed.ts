@@ -631,6 +631,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
     manualTriggerReason?: string;
     maintenanceRemarks?: string;
     overdueFromStatus?: MaintenanceStatus;
+    overdueDaysAgo?: number;
     partsCost?: number;
     laborCost?: number;
     parts?: {
@@ -921,6 +922,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       progressState: 'IN_PROGRESS',
       progressItemsCompleted: 2,
       overdueFromStatus: MaintenanceStatus.IN_PROGRESS,
+      overdueDaysAgo: 12,
     },
     {
       identity: 'pxw-oil-change-due',
@@ -974,6 +976,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       triggerType: MaintenanceTriggerType.TIME,
       intervalType: MaintenanceIntervalType.QUARTERLY,
       timeDueInDays: -7,
+      overdueDaysAgo: 7,
       outsourcedProvider: demoProviderName,
     },
     {
@@ -1198,6 +1201,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       progressState: 'IN_PROGRESS',
       progressItemsCompleted: 2,
       overdueFromStatus: MaintenanceStatus.IN_PROGRESS,
+      overdueDaysAgo: 14,
     },
     {
       identity: 'overdue-brake-inspection-nqz',
@@ -1215,6 +1219,7 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
       progressState: 'IN_PROGRESS',
       progressItemsCompleted: 3,
       overdueFromStatus: MaintenanceStatus.IN_PROGRESS,
+      overdueDaysAgo: 10,
     },
     {
       identity: 'overdue-body-repair-npc',
@@ -1813,6 +1818,13 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
           ...(fixture.overdueFromStatus
             ? { overdueFromStatus: fixture.overdueFromStatus }
             : {}),
+          ...(fixture.status === MaintenanceStatus.OVERDUE
+            ? {
+                overdueAt: fixtureDate(
+                  -(fixture.overdueDaysAgo ?? 1),
+                ).toISOString(),
+              }
+            : {}),
           ...(fixture.maintenanceRemarks
             ? { maintenanceRemarks: fixture.maintenanceRemarks }
             : {}),
@@ -1828,7 +1840,10 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
               }
             : {}),
         }
-      : undefined;
+      : fixture.status === MaintenanceStatus.OVERDUE &&
+          fixture.overdueDaysAgo != null
+        ? { overdueAt: fixtureDate(-fixture.overdueDaysAgo).toISOString() }
+        : undefined;
 
     if (isCompleted && !fixture.maintenanceClass) {
       throw new Error(
@@ -2075,6 +2090,9 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         title: true,
         status: true,
         workOrderNumber: true,
+        startedAt: true,
+        deletedAt: true,
+        workOrderProgress: true,
       },
     });
     if (existingSuccessor && existingSuccessor.id !== recurrenceId) {
@@ -2082,6 +2100,45 @@ export async function seedVmms(prisma: Prisma.TransactionClient) {
         `  Skipped duplicate recurrence for ${completedSchedule.vehicleId}: ${completedSchedule.title}; a successor already exists in this seed.`,
       );
       return existingSuccessor;
+    }
+    const completionAgeDays = Math.floor(
+      (maintenanceFixtureAnchor.getTime() - referenceDate.getTime()) /
+        dayMilliseconds,
+    );
+    if (completionAgeDays > 60) {
+      const progress =
+        existingSuccessor?.workOrderProgress &&
+        typeof existingSuccessor.workOrderProgress === 'object' &&
+        !Array.isArray(existingSuccessor.workOrderProgress)
+          ? (existingSuccessor.workOrderProgress as Record<string, unknown>)
+          : {};
+      const hasStartedWork =
+        existingSuccessor?.startedAt != null ||
+        Array.isArray(progress.executionItems) ||
+        Array.isArray(progress.inspectionItems);
+      if (
+        existingSuccessor?.id === recurrenceId &&
+        existingSuccessor.deletedAt == null &&
+        !hasStartedWork
+      ) {
+        await prisma.maintenanceSchedule.updateMany({
+          where: {
+            id: recurrenceId,
+            previousScheduleId: completedSchedule.id,
+            deletedAt: null,
+            startedAt: null,
+            status: {
+              in: [
+                MaintenanceStatus.UPCOMING,
+                MaintenanceStatus.DUE,
+                MaintenanceStatus.OVERDUE,
+              ],
+            },
+          },
+          data: { deletedAt: maintenanceFixtureAnchor },
+        });
+      }
+      return null;
     }
     if (hasPendingScheduleConflict(pendingKey, recurrenceId)) {
       console.log(

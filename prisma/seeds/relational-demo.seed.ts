@@ -1204,6 +1204,32 @@ export async function seedRelationalDemoData(
         .filter((userId): userId is string => Boolean(userId)),
     ),
   ];
+  const overdueProgress =
+    overdueSchedule.workOrderProgress &&
+    typeof overdueSchedule.workOrderProgress === 'object' &&
+    !Array.isArray(overdueSchedule.workOrderProgress)
+      ? (overdueSchedule.workOrderProgress as Record<string, unknown>)
+      : {};
+  const overdueAt =
+    typeof overdueProgress.overdueAt === 'string'
+      ? Date.parse(overdueProgress.overdueAt)
+      : overdueSchedule.updatedAt.getTime();
+  const overdueDays = Number.isFinite(overdueAt)
+    ? Math.max(1, Math.floor((Date.now() - overdueAt) / 86_400_000))
+    : 1;
+  const overdueStageDays = overdueDays >= 7 ? 7 : overdueDays >= 3 ? 3 : 1;
+  const overdueTitle =
+    overdueStageDays === 7
+      ? 'Critical maintenance escalation'
+      : overdueStageDays === 3
+        ? 'Maintenance overdue escalation'
+        : 'Maintenance overdue follow-up';
+  const overdueNotificationRecipients = [
+    ...new Set([
+      ...overdueRecipients,
+      ...(overdueStageDays >= 3 ? [admin.authUserId, operations.authUserId] : []),
+    ]),
+  ];
   const notifications = [
     ...(hasSyntheticFuelAnomaly
       ? [
@@ -1217,20 +1243,22 @@ export async function seedRelationalDemoData(
           },
         ]
       : []),
-    ...overdueRecipients.map((userId) => ({
+    ...overdueNotificationRecipients.map((userId) => ({
       id:
         userId === overdueSchedule.chiefMechanicId
           ? seedId('notification:maintenance:overdue-demo')
-          : seedId('notification:maintenance:overdue-demo:mechanic'),
+          : userId === overdueSchedule.assignedMechanicId
+            ? seedId('notification:maintenance:overdue-demo:mechanic')
+            : seedId(`notification:maintenance:overdue-demo:${userId}`),
       userId,
-      title: 'Maintenance overdue follow-up',
-      message: `Work order ${overdueSchedule.workOrderNumber} is overdue. Review its status and expected completion date.`,
-      type: 'warning',
+      title: overdueTitle,
+      message: `Work order ${overdueSchedule.workOrderNumber} is ${overdueDays} ${overdueDays === 1 ? 'day' : 'days'} overdue. Review its status and expected completion date.`,
+      type: overdueStageDays === 7 ? 'critical' : 'warning',
       category: 'MAINTENANCE',
       eventCode: 'MAINTENANCE_ESCALATION',
       actionType: 'MAINTENANCE_SCHEDULE',
       actionTargetId: overdueSchedule.id,
-      dedupeKey: `maintenance-escalation:${overdueSchedule.id}:day-1:${userId}`,
+      dedupeKey: `maintenance-escalation:${overdueSchedule.id}:day-${overdueStageDays}:${userId}`,
       maintenanceScheduleId: overdueSchedule.id,
     })),
   ];
