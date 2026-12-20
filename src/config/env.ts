@@ -14,6 +14,9 @@ export const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'production', 'test'])
     .default('development'),
+  API_DOCS_ENABLED: z
+    .preprocess(blank, z.enum(['true', 'false']).optional())
+    .transform((value) => (value === undefined ? undefined : value === 'true')),
   PORT: integer(3010, 1, 65535),
   TRUST_PROXY_HOPS: integer(0, 0, 10),
   CORS_ORIGINS: required.transform((value) =>
@@ -89,6 +92,13 @@ function productionUrlProblem(value: string, name: string): string | null {
 }
 
 export type Env = z.infer<typeof envSchema>;
+
+/** Whether the VMMS Scalar docs are served; unset, on outside production. */
+export function apiDocsEnabled(
+  get: <K extends keyof Env>(key: K) => Env[K],
+): boolean {
+  return get('API_DOCS_ENABLED') ?? get('NODE_ENV') !== 'production';
+}
 
 export function validateEnv(raw: Record<string, unknown>): Env {
   const parsed = envSchema.safeParse(raw);
