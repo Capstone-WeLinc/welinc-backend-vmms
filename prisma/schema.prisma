@@ -637,7 +637,7 @@ model BmsMaintenanceEvent {
 
 model FuelAnomalySetting {
   id               String   @id @default("default") @db.VarChar(40)
-  thresholdPercent Decimal  @default(20) @map("threshold_percent") @db.Decimal(5, 2)
+  thresholdPercent Decimal  @default(15) @map("threshold_percent") @db.Decimal(5, 2)
   updatedById      String?  @map("updated_by_id") @db.Uuid
   updatedByEmail   String?  @map("updated_by_email") @db.VarChar(255)
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)

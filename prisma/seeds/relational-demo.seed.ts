@@ -23,8 +23,8 @@ const demoPlates = [
   'TGD 908',
   'NRE 471',
 ];
-const demoFuelAnomalyThresholdPercent = 20;
-const demoMaintenanceCostThreshold = 4000;
+const demoFuelAnomalyThresholdPercent = 15;
+const demoMaintenanceCostThreshold = 300000;
 const fuelEventsPerVehicle = 24;
 const demoFuelOperators = [
   'Ramon Santos',
