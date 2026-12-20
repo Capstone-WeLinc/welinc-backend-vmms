@@ -101,6 +101,16 @@ export class VrmsVehicleRegisterRequestsService {
               occurredAt,
             },
           });
+          await tx.workflowHistoryEvent.create({
+            data: {
+              subjectType: 'VRMS_REGISTER_REQUEST',
+              subjectId: requestId,
+              eventType: 'RECEIVED',
+              source: 'VRMS',
+              toStatus: 'WAITING',
+              details: { plateNumber, model, requestedByName },
+            },
+          });
           return { accepted: true, duplicate: false };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

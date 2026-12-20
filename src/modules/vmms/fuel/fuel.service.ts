@@ -640,6 +640,24 @@ export class FuelService {
                 },
                 select: { id: true },
               });
+              await tx.workflowHistoryEvent.create({
+                data: {
+                  subjectType: 'FUEL_ANOMALY',
+                  subjectId: anomaly.id,
+                  eventType: 'DETECTED',
+                  source: 'VMMS',
+                  toStatus: 'OPEN',
+                  details: {
+                    fillUpId: created.id,
+                    vehicleId: vehicle.id,
+                    vehiclePlate: vehicle.plateNumber,
+                    efficiency,
+                    rollingAverage: average,
+                    thresholdPercent: deviation,
+                    baselineSamples: rollingEfficiencies.length,
+                  },
+                },
+              });
               const recipients = await tx.vmmsPerson.findMany({
                 where: {
                   isActive: true,
@@ -1822,6 +1840,20 @@ export class FuelService {
             details: { anomalyId: id, note },
           },
         });
+        await tx.workflowHistoryEvent.create({
+          data: {
+            subjectType: 'FUEL_ANOMALY',
+            subjectId: id,
+            eventType: 'NOTE_UPDATED',
+            actorId: actor.sub,
+            actorEmail: actor.email,
+            actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
+            reason: note || null,
+            fromStatus: 'OPEN',
+            toStatus: 'OPEN',
+            details: { previousNote: anomaly.note, note },
+          },
+        });
         return tx.fuelAnomaly.findUniqueOrThrow({ where: { id } });
       });
     }
@@ -1856,6 +1888,18 @@ export class FuelService {
           actorId: actor.sub,
           actorEmail: actor.email,
           action: 'ANOMALY_RESOLVED',
+        },
+      });
+      await tx.workflowHistoryEvent.create({
+        data: {
+          subjectType: 'FUEL_ANOMALY',
+          subjectId: id,
+          eventType: 'RESOLVED',
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
+          fromStatus: 'OPEN',
+          toStatus: 'RESOLVED',
         },
       });
       return tx.fuelAnomaly.findUniqueOrThrow({ where: { id } });
@@ -1904,6 +1948,20 @@ export class FuelService {
           actorEmail: actor.email,
           action: 'ANOMALY_ACKNOWLEDGED',
           details: { anomalyId: id, remark: acknowledgment ?? '' },
+        },
+      });
+      await tx.workflowHistoryEvent.create({
+        data: {
+          subjectType: 'FUEL_ANOMALY',
+          subjectId: id,
+          eventType: 'ACKNOWLEDGED',
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
+          reason: acknowledgment,
+          fromStatus: 'OPEN',
+          toStatus: 'OPEN',
+          details: { acknowledgment },
         },
       });
       return tx.fuelAnomaly.findUniqueOrThrow({ where: { id } });
@@ -1965,6 +2023,17 @@ export class FuelService {
             details: { anomalyId: id, attachmentId },
           },
         });
+        await tx.workflowHistoryEvent.create({
+          data: {
+            subjectType: 'FUEL_ANOMALY',
+            subjectId: id,
+            eventType: 'ATTACHMENT_ADDED',
+            actorId: actor.sub,
+            actorEmail: actor.email,
+            actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
+            details: { attachmentId, name: attachment.name, contentType: file.mimetype },
+          },
+        });
         return attachment;
       });
       return saved;
@@ -2000,6 +2069,19 @@ export class FuelService {
         await this.fileStorage().get(attachment.storageName),
       ]),
     };
+  }
+
+  async anomalyHistory(id: string, actor: FuelActor) {
+    this.require(actor, 'ADMIN', 'OPERATIONS', 'CHIEF_MECHANIC');
+    const anomaly = await this.prisma.fuelAnomaly.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!anomaly) throw new NotFoundException('Fuel anomaly not found.');
+    return this.prisma.workflowHistoryEvent.findMany({
+      where: { subjectType: 'FUEL_ANOMALY', subjectId: id },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
   }
 
   async report(from?: string, to?: string, actor?: FuelActor) {

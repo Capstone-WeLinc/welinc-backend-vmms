@@ -1019,6 +1019,7 @@ export async function seedRelationalDemoData(
       };
       return [{
         id: anomalyId,
+        vehiclePlate: plate,
         fillUp: persistedFillUp,
         data: anomalyData,
         auditRows: [
@@ -1065,6 +1066,61 @@ export async function seedRelationalDemoData(
       update: data,
     });
   }
+  await prisma.workflowHistoryEvent.createMany({
+    data: anomalyRows.flatMap(({ id, vehiclePlate, fillUp, data }) => [
+      {
+        id: seedId(`workflow-history:fuel-anomaly:${id}:detected`),
+        subjectType: 'FUEL_ANOMALY',
+        subjectId: id,
+        eventType: 'DETECTED',
+        source: 'VMMS',
+        toStatus: 'OPEN',
+        details: {
+          fillUpId: fillUp.id,
+          vehicleId: fillUp.vehicleId,
+          vehiclePlate,
+          efficiency: data.efficiency,
+          rollingAverage: data.rollingAverage,
+          thresholdPercent: data.thresholdPercent,
+          baselineSamples: data.baselineSamples,
+        } satisfies Prisma.InputJsonValue,
+        createdAt: data.createdAt,
+      },
+      ...(data.acknowledgedAt
+        ? [{
+            id: seedId(`workflow-history:fuel-anomaly:${id}:acknowledged`),
+            subjectType: 'FUEL_ANOMALY',
+            subjectId: id,
+            eventType: 'ACKNOWLEDGED',
+            actorId: data.acknowledgedById,
+            actorEmail: admin.email.toLowerCase(),
+            actorRole: 'ADMIN',
+            source: 'VMMS',
+            toStatus: data.status,
+            reason: data.acknowledgment,
+            details: { acknowledgment: data.acknowledgment } satisfies Prisma.InputJsonValue,
+            createdAt: data.acknowledgedAt,
+          }]
+        : []),
+      ...(data.resolvedAt
+        ? [{
+            id: seedId(`workflow-history:fuel-anomaly:${id}:resolved`),
+            subjectType: 'FUEL_ANOMALY',
+            subjectId: id,
+            eventType: 'RESOLVED',
+            actorId: data.resolvedById,
+            actorEmail: operations.email.toLowerCase(),
+            actorRole: 'OPERATIONS',
+            source: 'VMMS',
+            fromStatus: 'OPEN',
+            toStatus: 'RESOLVED',
+            reason: data.note,
+            createdAt: data.resolvedAt,
+          }]
+        : []),
+    ]),
+    skipDuplicates: true,
+  });
   await prisma.fuelAuditLog.createMany({
     data: anomalyRows.flatMap((anomaly) => anomaly.auditRows),
     skipDuplicates: true,

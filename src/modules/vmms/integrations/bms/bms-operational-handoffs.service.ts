@@ -291,6 +291,14 @@ export class BmsOperationalHandoffsService {
               status: latest.status,
             };
           if (latest) {
+            const superseded = await tx.bmsOperationalHandoff.findMany({
+              where: {
+                handoffType: type,
+                summaryId: summary.id,
+                status: { in: ['PENDING', 'CONFIRMED'] },
+              },
+              select: { id: true, status: true, revision: true },
+            });
             await tx.bmsOperationalHandoff.updateMany({
               where: {
                 handoffType: type,
@@ -299,6 +307,19 @@ export class BmsOperationalHandoffsService {
               },
               data: { status: 'SUPERSEDED' },
             });
+            if (superseded.length) {
+              await tx.workflowHistoryEvent.createMany({
+                data: superseded.map((item) => ({
+                  subjectType: 'BMS_HANDOFF',
+                  subjectId: item.id,
+                  eventType: 'SUPERSEDED',
+                  source: 'BMS',
+                  fromStatus: item.status,
+                  toStatus: 'SUPERSEDED',
+                  details: { revision: item.revision, supersededByRevision: summary.revision },
+                })),
+              });
+            }
           }
         }
 
@@ -313,6 +334,21 @@ export class BmsOperationalHandoffsService {
             payloadHash: hash,
           },
           select: { id: true, status: true },
+        });
+        await tx.workflowHistoryEvent.create({
+          data: {
+            subjectType: 'BMS_HANDOFF',
+            subjectId: row.id,
+            eventType: 'RECEIVED',
+            source: 'BMS',
+            toStatus: 'PENDING',
+            details: {
+              handoffType: type,
+              vehiclePlate: vehicle.plateNumber,
+              eventId: eventId.toLowerCase(),
+              payload: payload as Prisma.InputJsonObject,
+            },
+          },
         });
         if (
           type === 'TRIP_ODOMETER' ||
@@ -427,6 +463,20 @@ export class BmsOperationalHandoffsService {
         });
         if (result.count !== 1)
           throw new ConflictException('This BMS handoff was already reviewed.');
+        await tx.workflowHistoryEvent.create({
+          data: {
+            subjectType: 'BMS_HANDOFF',
+            subjectId: handoff.id,
+            eventType: decision,
+            actorId: actor.sub,
+            actorEmail: actor.email,
+            actorRole: 'OPERATIONS',
+            reason: reason.trim(),
+            fromStatus: 'PENDING',
+            toStatus: decision,
+            details: { handoffType: handoff.handoffType },
+          },
+        });
         return tx.bmsOperationalHandoff.findUnique({ where: { id } });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

@@ -461,6 +461,20 @@ export class VrmsRepairEventsService {
                 occurredAt,
               },
             });
+            const review = await tx.vrmsRepairOdometerReview.findUniqueOrThrow({
+              where: { eventId },
+              select: { id: true },
+            });
+            await tx.workflowHistoryEvent.create({
+              data: {
+                subjectType: 'VRMS_ODOMETER_REVIEW',
+                subjectId: review.id,
+                eventType: 'RECEIVED',
+                source: 'VRMS',
+                toStatus: 'PENDING',
+                details: { vehicleId, serviceOdometerReading: event.serviceOdometerReading },
+              },
+            });
           }
 
           return {
@@ -668,6 +682,29 @@ export class VrmsRepairEventsService {
             lastErrorCode: null,
           },
         });
+        if (
+          referral.source === VmmsRepairReferralSource.FUEL_ANOMALY &&
+          referral.fuelTransactionId
+        ) {
+          const anomaly = await tx.fuelAnomaly.findUnique({
+            where: { fillUpId: referral.fuelTransactionId },
+            select: { id: true, status: true },
+          });
+          if (anomaly) {
+            await tx.workflowHistoryEvent.create({
+              data: {
+                subjectType: 'FUEL_ANOMALY',
+                subjectId: anomaly.id,
+                eventType: 'REPAIR_REFERRAL_REJECTED',
+                source: 'VRMS',
+                reason,
+                fromStatus: anomaly.status,
+                toStatus: anomaly.status,
+                details: { referralId, eventId },
+              },
+            });
+          }
+        }
         await tx.vrmsRepairReferralEventReceipt.create({
           data: {
             eventId,
@@ -837,6 +874,28 @@ export class VrmsRepairEventsService {
           lastErrorCode: null,
         },
       });
+      if (
+        referral.source === VmmsRepairReferralSource.FUEL_ANOMALY &&
+        referral.fuelTransactionId && referral.status !== VmmsRepairReferralStatus.ACCEPTED
+      ) {
+        const anomaly = await tx.fuelAnomaly.findUnique({
+          where: { fillUpId: referral.fuelTransactionId },
+          select: { id: true, status: true },
+        });
+        if (anomaly) {
+          await tx.workflowHistoryEvent.create({
+            data: {
+              subjectType: 'FUEL_ANOMALY',
+              subjectId: anomaly.id,
+              eventType: 'REPAIR_REFERRAL_ACCEPTED',
+              source: 'VRMS',
+              fromStatus: anomaly.status,
+              toStatus: anomaly.status,
+              details: { referralId: referral.id, repairTicketNumber, repairStatus },
+            },
+          });
+        }
+      }
       if (referral.status !== VmmsRepairReferralStatus.ACCEPTED) {
         if (
           referral.source === VmmsRepairReferralSource.INSPECTION &&

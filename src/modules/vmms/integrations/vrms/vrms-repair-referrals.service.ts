@@ -279,6 +279,17 @@ export class VrmsRepairReferralsService {
           requestPayload: payload,
         },
       });
+      await tx.workflowHistoryEvent.create({
+        data: {
+          subjectType: 'FUEL_ANOMALY',
+          subjectId: anomaly.id,
+          eventType: 'REPAIR_REFERRAL_CREATED',
+          source: 'VMMS',
+          fromStatus: anomaly.status,
+          toStatus: anomaly.status,
+          details: { referralId: id, vehiclePlate: vehicle.plateNumber },
+        },
+      });
       return { id, created: true };
     });
   }

@@ -1808,6 +1808,23 @@ export class MaintenanceSchedulesService {
             reason,
           },
         });
+        await tx.workflowHistoryEvent.create({
+          data: {
+            subjectType: 'SCHEDULE_EXTENSION',
+            subjectId: request.id,
+            eventType: 'REQUESTED',
+            actorId: actor.sub,
+            actorEmail: actor.email.trim(),
+            actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
+            reason,
+            toStatus: 'PENDING',
+            details: {
+              scheduleId: id,
+              workOrderNumber: schedule.workOrderNumber,
+              previousDueDate: schedule.targetDueDate?.toISOString() ?? null,
+            },
+          },
+        });
         await tx.maintenanceScheduleExtensionAudit.create({
           data: {
             scheduleId: id,
@@ -2255,6 +2272,24 @@ export class MaintenanceSchedulesService {
           approvedDueDate: targetDueDate,
           reason: decision === 'REJECT' ? reason : null,
           recordedAt: now,
+        },
+      });
+      await tx.workflowHistoryEvent.create({
+        data: {
+          subjectType: 'SCHEDULE_EXTENSION',
+          subjectId: request.id,
+          eventType: reviewStatus,
+          actorId: actor.sub,
+          actorEmail: actor.email.trim(),
+          actorRole: 'OPERATIONS',
+          reason: decision === 'REJECT' ? reason : null,
+          fromStatus: 'PENDING',
+          toStatus: reviewStatus,
+          details: {
+            scheduleId: id,
+            previousDueDate: schedule.targetDueDate?.toISOString() ?? null,
+            approvedDueDate: targetDueDate?.toISOString() ?? null,
+          },
         },
       });
       await this.notifyScheduleUser(

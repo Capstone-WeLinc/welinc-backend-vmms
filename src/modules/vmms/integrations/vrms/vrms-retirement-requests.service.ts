@@ -177,6 +177,21 @@ export class VrmsRetirementRequestsService {
           occurredAt,
         },
       });
+      await tx.workflowHistoryEvent.create({
+        data: {
+          subjectType: 'VRMS_RETIREMENT_REQUEST',
+          subjectId: requestId,
+          eventType: 'RECEIVED',
+          source: 'VRMS',
+          toStatus: 'PENDING',
+          details: {
+            vehicleId,
+            repairTicketNumber,
+            reason,
+            estimatedRepairCost,
+          } as Prisma.InputJsonObject,
+        },
+      });
       return { accepted: true, duplicate: false };
     });
   }
@@ -359,6 +374,20 @@ export class VrmsRetirementRequestsService {
           decisionReason: reason,
           decidedById: actor.sub,
           decidedAt: decisionAt,
+        },
+      });
+      await tx.workflowHistoryEvent.create({
+        data: {
+          subjectType: 'VRMS_RETIREMENT_REQUEST',
+          subjectId: normalizedRequestId,
+          eventType: status,
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          actorRole: 'OPERATIONS',
+          reason,
+          fromStatus: 'PENDING',
+          toStatus: status,
+          details: { repairTicketNumber: request.repairTicketNumber },
         },
       });
       const decisionEventId = randomUUID();

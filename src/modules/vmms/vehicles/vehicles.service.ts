@@ -1142,6 +1142,19 @@ export class VehiclesService {
               'This service reading was reviewed by another user. Refresh and try again.',
             );
           }
+          await tx.workflowHistoryEvent.create({
+            data: {
+              subjectType: 'VRMS_ODOMETER_REVIEW',
+              subjectId: id,
+              eventType: decision,
+              actorId: actor.sub,
+              actorEmail: actor.email,
+              actorRole: 'OPERATIONS',
+              fromStatus: 'PENDING',
+              toStatus: decision,
+              details: { vehicleId: review.vehicleId, serviceOdometerReading: review.serviceOdometerReading },
+            },
+          });
 
           return { id, status: decision };
         },
@@ -1485,9 +1498,28 @@ export class VehiclesService {
     plateNumber: string,
   ) {
     const normalizedPlate = plateNumber.toUpperCase().replace(/\s+/g, '');
-    return tx.vrmsVehicleRegisterRequest.updateMany({
+    return tx.vrmsVehicleRegisterRequest.findMany({
+      where: { normalizedPlate, status: 'WAITING' },
+      select: { requestId: true },
+    }).then(async (requests) => {
+      const updated = await tx.vrmsVehicleRegisterRequest.updateMany({
       where: { normalizedPlate, status: 'WAITING' },
       data: { status: 'READY', vehicleId },
+      });
+      if (updated.count) {
+        await tx.workflowHistoryEvent.createMany({
+          data: requests.map((request) => ({
+            subjectType: 'VRMS_REGISTER_REQUEST',
+            subjectId: request.requestId,
+            eventType: 'READY',
+            source: 'VMMS',
+            fromStatus: 'WAITING',
+            toStatus: 'READY',
+            details: { vehicleId, plateNumber },
+          })),
+        });
+      }
+      return updated;
     });
   }
 
