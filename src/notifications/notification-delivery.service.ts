@@ -336,8 +336,8 @@ export class NotificationDeliveryService {
     const actionUrl = this.notificationActionUrl(notification);
     await this.mail.sendMailRequired({
       to: person.email,
-      subject: `[VMMS] ${notification.title}`,
-      text: `${notification.title}\n\n${notification.message}\n\n${actionUrl ? `Open related VMMS record: ${actionUrl}` : 'Open VMMS to review this notification.'}`,
+      subject: `[VMMMS] ${notification.title}`,
+      text: `${notification.title}\n\n${notification.message}\n\n${actionUrl ? `Open related VMMMS record: ${actionUrl}` : 'Open VMMMS to review this notification.'}`,
       html: buildNotificationEmailHtml({ ...notification, actionUrl }),
     });
   }

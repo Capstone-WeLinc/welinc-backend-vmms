@@ -348,7 +348,7 @@ export class VrmsRepairEventsService {
                       {
                         userId: chief.authUserId,
                         title: 'VRMS repair completed; final inspection needed',
-                        message: `${repairTicketNumber} is complete. ${schedule.workOrderNumber} needs a fresh VMMS inspection before it can be completed.`,
+                        message: `${repairTicketNumber} is complete. ${schedule.workOrderNumber} needs a fresh VMMMS inspection before it can be completed.`,
                         type: 'info',
                         category: 'INTEGRATION',
                         eventCode: 'VRMS_REPAIR_COMPLETED_REVIEW',
@@ -385,8 +385,8 @@ export class VrmsRepairEventsService {
                   data: [
                     {
                       userId: schedule.chiefMechanicId,
-                      title: 'VRMS repair cancelled; VMMS follow-up needed',
-                      message: `${repairTicketNumber} was cancelled. ${schedule.workOrderNumber} remains open for VMMS follow-up.`,
+                      title: 'VRMS repair cancelled; VMMMS follow-up needed',
+                      message: `${repairTicketNumber} was cancelled. ${schedule.workOrderNumber} remains open for VMMMS follow-up.`,
                       type: 'warning',
                       category: 'INTEGRATION',
                       eventCode: 'VRMS_REPAIR_CANCELLED_FOLLOWUP',
