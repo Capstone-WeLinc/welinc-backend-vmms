@@ -423,13 +423,11 @@ export class VrmsRepairEventsService {
               vehicleId,
               vehicle.plateNumber,
             );
-            if (event.eventType !== VrmsRepairEventType.LINKS_UPDATED) {
-              await this.recomputeVehicleStatus(
-                tx,
-                vehicleId,
-                vehicle.plateNumber,
-              );
-            }
+            await this.recomputeVehicleStatus(
+              tx,
+              vehicleId,
+              vehicle.plateNumber,
+            );
           }
 
           await tx.vrmsRepairEventReceipt.create({
