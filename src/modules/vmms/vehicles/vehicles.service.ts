@@ -125,6 +125,10 @@ function auditValue(value: unknown): string | null {
   return JSON.stringify(value) ?? null;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 @Injectable()
 export class VehiclesService {
   constructor(
@@ -134,6 +138,7 @@ export class VehiclesService {
   ) {}
 
   async findAll(activeOnly = false) {
+    await this.reconcileVehicleStatuses();
     const vehicles = await this.prisma.vehicle.findMany({
       where: { deletedAt: null, ...(activeOnly ? { isActive: true } : {}) },
       orderBy: { plateNumber: 'asc' },
@@ -185,6 +190,163 @@ export class VehiclesService {
         lastMaintenanceByPlate.get(vehicle.plateNumber) ?? null,
       isActive: vehicle.isActive,
     }));
+  }
+
+  private async reconcileVehicleStatuses(): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const openRepairs = await tx.vrmsRepairIntegrationState.findMany({
+        where: { status: VrmsRepairIntegrationStatus.OPEN },
+        select: { vehicleId: true },
+      });
+      const openRepairVehicleIds = new Set(
+        openRepairs.map((repair) => repair.vehicleId),
+      );
+      const schedules = await tx.maintenanceSchedule.findMany({
+        where: {
+          deletedAt: null,
+          status: {
+            in: [
+              MaintenanceStatus.IN_PROGRESS,
+              MaintenanceStatus.DONE,
+              MaintenanceStatus.OVERDUE,
+            ],
+          },
+        },
+        select: { vehicleId: true, status: true, workOrderProgress: true },
+      });
+      const maintenanceVehiclePlates = new Set(
+        schedules
+          .filter(
+            (schedule) =>
+              schedule.status === MaintenanceStatus.IN_PROGRESS ||
+              schedule.status === MaintenanceStatus.DONE ||
+              (schedule.status === MaintenanceStatus.OVERDUE &&
+                isRecord(schedule.workOrderProgress) &&
+                schedule.workOrderProgress['overdueFromStatus'] ===
+                  MaintenanceStatus.IN_PROGRESS),
+          )
+          .map((schedule) => schedule.vehicleId),
+      );
+
+      const candidates = await tx.vehicle.findMany({
+        where: {
+          isActive: true,
+          deletedAt: null,
+          OR: [
+            ...(openRepairVehicleIds.size
+              ? [{ id: { in: [...openRepairVehicleIds] } }]
+              : []),
+            ...(maintenanceVehiclePlates.size
+              ? [{ plateNumber: { in: [...maintenanceVehiclePlates] } }]
+              : []),
+            {
+              status: {
+                in: [
+                  VehicleStatus.UNDER_REPAIR,
+                  VehicleStatus.UNDER_MAINTENANCE,
+                ],
+              },
+            },
+          ],
+        },
+        select: {
+          id: true,
+          plateNumber: true,
+          status: true,
+          availabilityVersion: true,
+        },
+      });
+
+      for (const vehicle of candidates) {
+        await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id
+          FROM vehicles
+          WHERE id = ${vehicle.id}::uuid AND deleted_at IS NULL
+          FOR UPDATE
+        `;
+      }
+      if (candidates.length === 0) return;
+
+      const candidateIds = candidates.map((vehicle) => vehicle.id);
+      const relevantVehicles = await tx.vehicle.findMany({
+        where: { id: { in: candidateIds }, isActive: true, deletedAt: null },
+        select: {
+          id: true,
+          plateNumber: true,
+          status: true,
+          availabilityVersion: true,
+        },
+      });
+      const freshOpenRepairs = await tx.vrmsRepairIntegrationState.findMany({
+        where: {
+          vehicleId: { in: candidateIds },
+          status: VrmsRepairIntegrationStatus.OPEN,
+        },
+        select: { vehicleId: true },
+      });
+      const freshOpenRepairVehicleIds = new Set(
+        freshOpenRepairs.map((repair) => repair.vehicleId),
+      );
+      const freshSchedules = await tx.maintenanceSchedule.findMany({
+        where: {
+          vehicleId: {
+            in: relevantVehicles.map((vehicle) => vehicle.plateNumber),
+          },
+          deletedAt: null,
+          status: {
+            in: [
+              MaintenanceStatus.IN_PROGRESS,
+              MaintenanceStatus.DONE,
+              MaintenanceStatus.OVERDUE,
+            ],
+          },
+        },
+        select: { vehicleId: true, status: true, workOrderProgress: true },
+      });
+      const freshMaintenanceVehiclePlates = new Set(
+        freshSchedules
+          .filter(
+            (schedule) =>
+              schedule.status === MaintenanceStatus.IN_PROGRESS ||
+              schedule.status === MaintenanceStatus.DONE ||
+              (schedule.status === MaintenanceStatus.OVERDUE &&
+                isRecord(schedule.workOrderProgress) &&
+                schedule.workOrderProgress['overdueFromStatus'] ===
+                  MaintenanceStatus.IN_PROGRESS),
+          )
+          .map((schedule) => schedule.vehicleId),
+      );
+
+      for (const vehicle of relevantVehicles) {
+        const targetStatus = freshOpenRepairVehicleIds.has(vehicle.id)
+          ? VehicleStatus.UNDER_REPAIR
+          : freshMaintenanceVehiclePlates.has(vehicle.plateNumber)
+            ? VehicleStatus.UNDER_MAINTENANCE
+            : VehicleStatus.AVAILABLE;
+        if (vehicle.status === targetStatus) continue;
+
+        const updated = await tx.vehicle.updateMany({
+          where: {
+            id: vehicle.id,
+            isActive: true,
+            deletedAt: null,
+            status: vehicle.status,
+          },
+          data: {
+            status: targetStatus,
+            availabilityVersion: { increment: 1 },
+          },
+        });
+        if (updated.count !== 1) continue;
+
+        await this.availability.recordStatusChange(tx, {
+          id: vehicle.id,
+          plateNumber: vehicle.plateNumber,
+          status: targetStatus,
+          availabilityVersion: vehicle.availabilityVersion + 1,
+        });
+      }
+    });
   }
 
   async getMaintenanceDefaults(id: string) {

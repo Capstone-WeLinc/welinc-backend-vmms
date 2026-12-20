@@ -543,7 +543,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
           acceptedReferralIds: [existingReferralId],
           lastOccurredAt: previousOccurredAt,
         }),
-        findFirst: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue({ repairTicketId }),
         update: jest.fn(),
       },
       vmmsRepairReferral: {
@@ -571,6 +571,15 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
         findFirst: jest.fn().mockResolvedValue({
           id: vehicleId,
           plateNumber: 'TGD 908',
+          status: VehicleStatus.UNDER_MAINTENANCE,
+          availabilityVersion: 1,
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: vehicleId,
+          plateNumber: 'TGD 908',
+          status: VehicleStatus.UNDER_REPAIR,
+          availabilityVersion: 2,
         }),
       },
       maintenanceSchedule: {
@@ -644,13 +653,28 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
         repairStatus: 'OPEN',
       }),
     });
+    expect(transaction.vehicle.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: vehicleId,
+        isActive: true,
+        deletedAt: null,
+        status: VehicleStatus.UNDER_MAINTENANCE,
+      },
+      data: {
+        status: VehicleStatus.UNDER_REPAIR,
+        availabilityVersion: { increment: 1 },
+      },
+    });
+    expect(availability.recordStatusChange).toHaveBeenCalledWith(
+      transaction,
+      expect.objectContaining({ status: VehicleStatus.UNDER_REPAIR }),
+    );
     expect(transaction.maintenanceSchedule.findMany).toHaveBeenCalledWith({
       where: {
         id: { in: [existingScheduleId, scheduleId] },
         deletedAt: null,
       },
     });
-    expect(availability.recordStatusChange).not.toHaveBeenCalled();
     expect(transaction.vrmsRepairEventReceipt.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         repairTicketId,
@@ -686,7 +710,7 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
           acceptedReferralIds: [existingReferralId],
           lastOccurredAt: previousOccurredAt,
         }),
-        findFirst: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue({ repairTicketId }),
         update: jest.fn(),
       },
       vmmsRepairReferral: {
@@ -714,6 +738,8 @@ describe('VrmsRepairEventsService ticket acceptance', () => {
         findFirst: jest.fn().mockResolvedValue({
           id: vehicleId,
           plateNumber: 'TGD 908',
+          status: VehicleStatus.UNDER_REPAIR,
+          availabilityVersion: 1,
         }),
       },
       maintenanceSchedule: {

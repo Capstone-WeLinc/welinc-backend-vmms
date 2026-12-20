@@ -341,7 +341,10 @@ export class FuelController {
   @Post('anomalies/:id/attachments')
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: MAX_FUEL_ANOMALY_ATTACHMENT_BYTES + 1 },
+      limits: {
+        fileSize: MAX_FUEL_ANOMALY_ATTACHMENT_BYTES + 1,
+        files: 1,
+      },
       fileFilter: (_req, file, callback) => {
         const ext = file.originalname
           .toLowerCase()
@@ -358,6 +361,15 @@ export class FuelController {
     @Req() req: { user: FuelActor },
   ) {
     return this.fuel.uploadAnomalyAttachment(id, file, req.user);
+  }
+  @Roles(UserRole.OPERATIONS)
+  @Delete('anomalies/:id/attachments/:attachmentId')
+  deleteAttachment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('attachmentId', ParseUUIDPipe) attachmentId: string,
+    @Req() req: { user: FuelActor },
+  ) {
+    return this.fuel.deleteAnomalyAttachment(id, attachmentId, req.user);
   }
   @Roles(UserRole.ADMIN, UserRole.OPERATIONS, UserRole.CHIEF_MECHANIC)
   @Get('anomalies/:id/attachments/:attachmentId')

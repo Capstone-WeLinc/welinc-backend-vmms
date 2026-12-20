@@ -16,7 +16,7 @@ describe('VehiclesService garage branch assignment', () => {
       findFirst: jest.fn(),
       updateMany: jest.fn(),
     },
-    vrmsRepairIntegrationState: { findFirst: jest.fn() },
+    vrmsRepairIntegrationState: { findFirst: jest.fn(), findMany: jest.fn() },
     vrmsVehicleRegisterRequest: {
       findMany: jest.fn(),
       updateMany: jest.fn(),
@@ -57,6 +57,9 @@ describe('VehiclesService garage branch assignment', () => {
     prisma.maintenanceSchedule.findMany.mockResolvedValue([]);
     prisma.maintenanceSchedule.findFirst.mockResolvedValue(null);
     prisma.vrmsRepairIntegrationState.findFirst.mockResolvedValue(null);
+    prisma.vrmsRepairIntegrationState.findMany.mockResolvedValue([]);
+    prisma.vehicle.findMany.mockResolvedValue([]);
+    prisma.vehicle.updateMany.mockResolvedValue({ count: 0 });
     prisma.vrmsVehicleRegisterRequest.findMany.mockResolvedValue([]);
     prisma.vrmsVehicleRegisterRequest.updateMany.mockResolvedValue({
       count: 0,
@@ -157,7 +160,13 @@ describe('VehiclesService garage branch assignment', () => {
 
   it('returns null when a vehicle has no completed maintenance schedule', async () => {
     prisma.vehicle.findMany.mockResolvedValue([
-      { id: 'vehicle-2', plateNumber: 'NOHISTORY', garage: null },
+      {
+        id: 'vehicle-2',
+        plateNumber: 'NOHISTORY',
+        status: 'AVAILABLE',
+        availabilityVersion: 1,
+        garage: null,
+      },
     ]);
     prisma.maintenanceSchedule.findMany.mockResolvedValue([]);
 
@@ -172,7 +181,13 @@ describe('VehiclesService garage branch assignment', () => {
   it('uses a completed seed schedule creation date when no completion timestamp exists', async () => {
     const seededDate = new Date('2026-06-14T00:00:00.000Z');
     prisma.vehicle.findMany.mockResolvedValue([
-      { id: 'vehicle-3', plateNumber: 'SEEDED', garage: null },
+      {
+        id: 'vehicle-3',
+        plateNumber: 'SEEDED',
+        status: 'AVAILABLE',
+        availabilityVersion: 1,
+        garage: null,
+      },
     ]);
     prisma.maintenanceSchedule.findMany.mockResolvedValue([
       { vehicleId: 'SEEDED', completedAt: null, createdAt: seededDate },
@@ -184,6 +199,62 @@ describe('VehiclesService garage branch assignment', () => {
         lastMaintenanceDate: seededDate,
       }),
     ]);
+  });
+
+  it('reconciles an already-open VRMS repair before returning vehicle statuses', async () => {
+    prisma.vrmsRepairIntegrationState.findMany.mockResolvedValue([
+      { vehicleId: 'vehicle-1' },
+    ]);
+    prisma.vehicle.findMany
+      .mockResolvedValueOnce([
+        {
+          id: 'vehicle-1',
+          plateNumber: 'ABC 1234',
+          status: 'UNDER_MAINTENANCE',
+          availabilityVersion: 4,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 'vehicle-1',
+          plateNumber: 'ABC 1234',
+          status: 'UNDER_MAINTENANCE',
+          availabilityVersion: 4,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 'vehicle-1',
+          plateNumber: 'ABC 1234',
+          status: 'UNDER_REPAIR',
+          availabilityVersion: 5,
+          garage: null,
+        },
+      ]);
+    prisma.vehicle.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(service.findAll()).resolves.toEqual([
+      expect.objectContaining({ status: 'UNDER_REPAIR' }),
+    ]);
+
+    expect(prisma.vehicle.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'vehicle-1',
+        isActive: true,
+        deletedAt: null,
+        status: 'UNDER_MAINTENANCE',
+      },
+      data: {
+        status: 'UNDER_REPAIR',
+        availabilityVersion: { increment: 1 },
+      },
+    });
+    expect(availability.recordStatusChange).toHaveBeenCalledWith(prisma, {
+      id: 'vehicle-1',
+      plateNumber: 'ABC 1234',
+      status: 'UNDER_REPAIR',
+      availabilityVersion: 5,
+    });
   });
 
   it('writes previous and new values for every changed vehicle field with the editor identity', async () => {

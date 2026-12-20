@@ -250,6 +250,22 @@ describe('Fuel baseline and void API behavior', () => {
         return Promise.resolve(data);
       }),
       findFirst: jest.fn(),
+      count: jest.fn(({ where }: any) =>
+        Promise.resolve(
+          attachments.filter(
+            (attachment) => attachment.anomalyId === where.anomalyId,
+          ).length,
+        ),
+      ),
+      deleteMany: jest.fn(({ where }: any) => {
+        const index = attachments.findIndex(
+          (attachment) =>
+            attachment.id === where.id &&
+            attachment.anomalyId === where.anomalyId,
+        );
+        if (index >= 0) attachments.splice(index, 1);
+        return Promise.resolve({ count: index >= 0 ? 1 : 0 });
+      }),
     },
     fuelAuditLog: {
       create: jest.fn(({ data }: any) => {
@@ -1011,6 +1027,148 @@ describe('Fuel baseline and void API behavior', () => {
     );
     expect(prisma.fuelAnomalyAttachment.create).toHaveBeenCalledTimes(1);
     expect(auditRows).toHaveLength(0);
+  });
+
+  it('rejects a sixth anomaly report without uploading or auditing it', async () => {
+    anomalies.push({
+      id: stationId,
+      status: 'OPEN',
+      createdAt: dateFor(4),
+      acknowledgedAt: null,
+      fillUpId: voidedFillUpId,
+    });
+    attachments.push(
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: `existing-report-${index + 1}`,
+        anomalyId: stationId,
+        name: `existing-report-${index + 1}.pdf`,
+        storageName: `fuel-anomalies/${stationId}/existing-report-${index + 1}.pdf`,
+        contentType: 'application/pdf',
+        uploadedById: actor.sub,
+      })),
+    );
+    asRole(UserRole.OPERATIONS);
+
+    await auth('post', `/fuel/anomalies/${stationId}/attachments`)
+      .attach('file', Buffer.from('%PDF-1.4 report'), {
+        filename: 'sixth-report.pdf',
+        contentType: 'application/pdf',
+      })
+      .expect(409);
+
+    expect(blobStorage.put).not.toHaveBeenCalled();
+    expect(prisma.fuelAnomalyAttachment.create).not.toHaveBeenCalled();
+    expect(auditRows).toHaveLength(0);
+  });
+
+  it('deletes an anomaly report from storage and records the removal in history', async () => {
+    anomalies.push({
+      id: stationId,
+      status: 'OPEN',
+      createdAt: dateFor(4),
+      acknowledgedAt: null,
+      fillUpId: voidedFillUpId,
+    });
+    const attachment = {
+      id: voidedFillUpId,
+      anomalyId: stationId,
+      name: 'removed-report.pdf',
+      storageName: `fuel-anomalies/${stationId}/${voidedFillUpId}.pdf`,
+      contentType: 'application/pdf',
+      uploadedById: actor.sub,
+    };
+    attachments.push(attachment);
+    storedBlobs.set(attachment.storageName, Buffer.from('%PDF-1.4 report'));
+    prisma.fuelAnomalyAttachment.findFirst.mockImplementation(
+      ({ where }: any) =>
+        Promise.resolve(
+          attachments.find(
+            (item) =>
+              item.id === where.id && item.anomalyId === where.anomalyId,
+          ) ?? null,
+        ),
+    );
+    asRole(UserRole.OPERATIONS);
+
+    const response = await auth(
+      'delete',
+      `/fuel/anomalies/${stationId}/attachments/${attachment.id}`,
+    ).expect(200);
+
+    expect(response.body).toEqual({ deleted: true });
+    expect(blobStorage.get).toHaveBeenCalledWith(attachment.storageName);
+    expect(blobStorage.delete).toHaveBeenCalledWith(attachment.storageName);
+    expect(attachments).toHaveLength(0);
+    expect(auditRows).toContainEqual(
+      expect.objectContaining({
+        action: 'ANOMALY_ATTACHMENT_REMOVED',
+        details: expect.objectContaining({
+          anomalyId: stationId,
+          attachmentId: attachment.id,
+          name: attachment.name,
+        }),
+      }),
+    );
+    expect(prisma.workflowHistoryEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        subjectType: 'FUEL_ANOMALY',
+        subjectId: stationId,
+        eventType: 'ATTACHMENT_REMOVED',
+        details: expect.objectContaining({ attachmentId: attachment.id }),
+      }),
+    });
+  });
+
+  it('restores the stored file if anomaly attachment deletion rolls back', async () => {
+    anomalies.push({
+      id: stationId,
+      status: 'OPEN',
+      createdAt: dateFor(4),
+      acknowledgedAt: null,
+      fillUpId: voidedFillUpId,
+    });
+    const attachment = {
+      id: voidedFillUpId,
+      anomalyId: stationId,
+      name: 'restored-report.pdf',
+      storageName: `fuel-anomalies/${stationId}/${voidedFillUpId}.pdf`,
+      contentType: 'application/pdf',
+      uploadedById: actor.sub,
+    };
+    attachments.push(attachment);
+    const fileBytes = Buffer.from('%PDF-1.4 report');
+    storedBlobs.set(attachment.storageName, fileBytes);
+    prisma.fuelAnomalyAttachment.findFirst.mockResolvedValue(attachment);
+    prisma.fuelAnomalyAttachment.deleteMany.mockRejectedValueOnce(
+      new Error('Database unavailable'),
+    );
+    asRole(UserRole.OPERATIONS);
+
+    await auth(
+      'delete',
+      `/fuel/anomalies/${stationId}/attachments/${attachment.id}`,
+    ).expect(500);
+
+    expect(storedBlobs.get(attachment.storageName)).toEqual(fileBytes);
+    expect(blobStorage.delete).toHaveBeenCalledWith(attachment.storageName);
+    expect(blobStorage.put).toHaveBeenCalledWith(
+      attachment.storageName,
+      fileBytes,
+      attachment.contentType,
+    );
+    expect(attachments).toHaveLength(1);
+    expect(auditRows).toHaveLength(0);
+  });
+
+  it('restricts anomaly attachment deletion to Operations', async () => {
+    asRole(UserRole.ADMIN);
+
+    await auth(
+      'delete',
+      `/fuel/anomalies/${stationId}/attachments/${voidedFillUpId}`,
+    ).expect(403);
+
+    expect(prisma.fuelAnomalyAttachment.findFirst).not.toHaveBeenCalled();
   });
 
   it('rejects report uploads larger than 10 MB before persistence', async () => {
