@@ -349,7 +349,7 @@ export class FuelService {
     const setting = await db.fuelAnomalySetting.findUnique({
       where: { id: 'default' },
     });
-    return setting ? money(setting.thresholdPercent) : 20;
+    return setting ? money(setting.thresholdPercent) : 15;
   }
 
   async getAnomalyThreshold(actor: FuelActor) {
@@ -358,7 +358,7 @@ export class FuelService {
       where: { id: 'default' },
     });
     return {
-      thresholdPercent: setting ? money(setting.thresholdPercent) : 20,
+      thresholdPercent: setting ? money(setting.thresholdPercent) : 15,
       updatedAt: setting?.updatedAt ?? null,
       updatedByEmail: setting?.updatedByEmail ?? null,
     };

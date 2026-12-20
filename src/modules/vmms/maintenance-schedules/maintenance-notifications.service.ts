@@ -2,6 +2,62 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../../shared/prisma.service';
 import { scheduleEvents, ScheduleEvent } from './schedule-events';
+import { scheduleDue } from './schedule-due';
+
+const DAY_MS = 86_400_000;
+
+function manilaDay(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
+function calendarDaysBetween(from: string, to: string): number | null {
+  const fromTime = Date.parse(`${from}T00:00:00Z`);
+  const toTime = Date.parse(`${to}T00:00:00Z`);
+  if (!Number.isFinite(fromTime) || !Number.isFinite(toTime)) return null;
+  return Math.floor((toTime - fromTime) / DAY_MS);
+}
+
+function daysOverdueFor(
+  schedule: Parameters<typeof scheduleDue>[0] & {
+    workOrderProgress?: unknown;
+    updatedAt?: Date;
+  },
+  now = new Date(),
+): number | null {
+  const today = manilaDay(now);
+  const dueDate = scheduleDue(schedule).dueDate;
+  if (dueDate && dueDate < today) {
+    return calendarDaysBetween(dueDate, today);
+  }
+
+  const progress =
+    schedule.workOrderProgress &&
+    typeof schedule.workOrderProgress === 'object' &&
+    !Array.isArray(schedule.workOrderProgress)
+      ? (schedule.workOrderProgress as Record<string, unknown>)
+      : {};
+  const overdueAt =
+    typeof progress.overdueAt === 'string'
+      ? new Date(progress.overdueAt)
+      : schedule.updatedAt;
+  if (!overdueAt || !Number.isFinite(overdueAt.getTime())) return null;
+  const overdueDay = manilaDay(overdueAt);
+  return Math.max(1, calendarDaysBetween(overdueDay, today) ?? 1);
+}
+
+function overdueAge(days: number | null): string {
+  return days == null
+    ? 'Maintenance is overdue'
+    : `Maintenance is ${days} ${days === 1 ? 'day' : 'days'} overdue`;
+}
 
 @Injectable()
 export class MaintenanceNotificationsService {
@@ -75,6 +131,7 @@ export class MaintenanceNotificationsService {
           schedule,
           readings.get(schedule.vehicleId) ?? null,
         )) {
+          const message = `${kind === 'OVERDUE' ? overdueAge(daysOverdueFor(schedule)) : descriptions[kind]}: ${schedule.title} (${schedule.vehicleId}).`;
           for (const userId of recipientIds) {
             await this.prisma.maintenanceNotification.upsert({
               where: {
@@ -84,14 +141,14 @@ export class MaintenanceNotificationsService {
                   kind,
                 },
               },
-              update: {},
               create: {
                 userId,
                 scheduleId: schedule.id,
                 kind,
-                message: `${descriptions[kind]}: ${schedule.title} (${schedule.vehicleId}).`,
+                message,
                 channelsQueuedAt: null,
               },
+              update: kind === 'OVERDUE' ? { message } : {},
             });
           }
         }
@@ -109,7 +166,7 @@ export class MaintenanceNotificationsService {
   @Cron('*/1 * * * *', { timeZone: 'Asia/Manila', waitForCompletion: true })
   async evaluateOverdueEscalations() {
     try {
-      const evaluationTime = Date.now();
+      const evaluationTime = new Date();
       const overdue = await this.prisma.maintenanceSchedule.findMany({
         where: { deletedAt: null, status: 'OVERDUE' },
       });
@@ -145,21 +202,8 @@ export class MaintenanceNotificationsService {
       ] as const;
 
       for (const schedule of overdue) {
-        const progress =
-          schedule.workOrderProgress &&
-          typeof schedule.workOrderProgress === 'object' &&
-          !Array.isArray(schedule.workOrderProgress)
-            ? (schedule.workOrderProgress as Record<string, unknown>)
-            : {};
-        const overdueAt =
-          typeof progress.overdueAt === 'string'
-            ? Date.parse(progress.overdueAt)
-            : (schedule.targetDueDate?.getTime() ??
-              schedule.updatedAt.getTime());
-        if (!Number.isFinite(overdueAt)) continue;
-        const daysOverdue = Math.floor(
-          (evaluationTime - overdueAt) / 86_400_000,
-        );
+        const daysOverdue = daysOverdueFor(schedule, evaluationTime);
+        if (daysOverdue == null || daysOverdue < 1) continue;
         for (const stage of stages) {
           if (daysOverdue < stage.days) continue;
           // The schedule assignment is authoritative for its mechanic and chief. Use those IDs directly so a stale or missing person snapshot cannot drop the assigned recipients.
@@ -206,7 +250,7 @@ export class MaintenanceNotificationsService {
               userId,
               maintenanceScheduleId: schedule.id,
               title: stage.title,
-              message: `${stage.critical ? 'Critical: ' : ''}${workOrder} is ${daysOverdue} day(s) overdue. The work-order status remains ${schedule.status}.`,
+              message: `${stage.critical ? 'Critical: ' : ''}${workOrder} is ${daysOverdue} ${daysOverdue === 1 ? 'day' : 'days'} overdue. The work-order status remains ${schedule.status}.`,
               type: stage.critical ? 'critical' : 'warning',
               category: 'MAINTENANCE',
               eventCode: 'MAINTENANCE_ESCALATION',

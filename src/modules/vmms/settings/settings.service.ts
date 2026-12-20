@@ -64,7 +64,7 @@ export class SettingsCatalogService {
     const editable = this.isAdmin(actor);
     const fuelValue =
       fuelSetting?.thresholdPercent == null
-        ? 20
+        ? 15
         : Number(fuelSetting.thresholdPercent);
     const costValue =
       costSetting?.threshold == null ? null : Number(costSetting.threshold);
@@ -77,7 +77,7 @@ export class SettingsCatalogService {
           'Percentage deviation used to flag unusually high fuel consumption.',
         unit: 'percent',
         valueType: 'decimal',
-        defaultValue: 20,
+        defaultValue: 15,
         currentValue: fuelValue,
         effectiveValue: fuelValue,
         updatedAt: fuelSetting?.updatedAt ?? null,
