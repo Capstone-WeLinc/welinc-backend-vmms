@@ -3960,6 +3960,14 @@ export class MaintenanceSchedulesService {
       const lockedVehicle = lockedVehicles[0];
       if (!lockedVehicle) return null;
 
+      const openRepair = await tx.vrmsRepairIntegrationState.findFirst({
+        where: {
+          vehicleId: vehicle.id,
+          status: VrmsRepairIntegrationStatus.OPEN,
+        },
+        select: { repairTicketId: true },
+      });
+
       const activeWorkOrder = await tx.maintenanceSchedule.findFirst({
         where: {
           vehicleId: plateNumber,
@@ -3978,17 +3986,22 @@ export class MaintenanceSchedulesService {
         },
         select: { id: true },
       });
-      const newStatus = activeWorkOrder
-        ? VehicleStatus.UNDER_MAINTENANCE
-        : VehicleStatus.AVAILABLE;
+      const newStatus = openRepair
+        ? VehicleStatus.UNDER_REPAIR
+        : activeWorkOrder
+          ? VehicleStatus.UNDER_MAINTENANCE
+          : VehicleStatus.AVAILABLE;
       if (lockedVehicle.status === newStatus) return null;
 
-      // Keep VRMS repair precedence and avoid writing archived vehicles.
+      // Repair state takes precedence; only maintenance-derived writes must
+      // preserve an existing Under Repair value.
       const result = await tx.vehicle.updateMany({
         where: {
           id: vehicle.id,
           deletedAt: null,
-          status: { not: VehicleStatus.UNDER_REPAIR },
+          ...(!openRepair
+            ? { status: { not: VehicleStatus.UNDER_REPAIR } }
+            : {}),
           NOT: { status: newStatus },
         },
         data: {

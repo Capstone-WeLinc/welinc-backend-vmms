@@ -165,6 +165,35 @@ describe('maintenance vehicle status synchronization', () => {
     expect(prisma.vehicle.updateMany).not.toHaveBeenCalled();
   });
 
+  it('restores Under Repair when an active VRMS ticket exists', async () => {
+    vehicle.status = VehicleStatus.UNDER_MAINTENANCE;
+    prisma.vrmsRepairIntegrationState.findFirst.mockResolvedValue({
+      repairTicketId: 'repair-1',
+    });
+
+    await sync(MaintenanceStatus.IN_PROGRESS);
+
+    expect(prisma.vrmsRepairIntegrationState.findFirst).toHaveBeenCalledWith({
+      where: {
+        vehicleId: 'vehicle-1',
+        status: 'OPEN',
+      },
+      select: { repairTicketId: true },
+    });
+    expect(vehicle.status).toBe(VehicleStatus.UNDER_REPAIR);
+    expect(prisma.vehicle.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'vehicle-1',
+        deletedAt: null,
+        NOT: { status: VehicleStatus.UNDER_REPAIR },
+      },
+      data: {
+        status: VehicleStatus.UNDER_REPAIR,
+        availabilityVersion: { increment: 1 },
+      },
+    });
+  });
+
   it('keeps overdue work that started in progress as under maintenance', async () => {
     await sync(MaintenanceStatus.OVERDUE, true);
 

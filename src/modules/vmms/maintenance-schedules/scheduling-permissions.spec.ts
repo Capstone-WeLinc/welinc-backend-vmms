@@ -334,6 +334,7 @@ describe('assignments cannot be changed through work-order progress', () => {
   };
   const prisma = {
     maintenanceSchedule: { findFirst: jest.fn(), update: jest.fn() },
+    vrmsRepairIntegrationState: { findFirst: jest.fn() },
     vehicle: { findFirst: jest.fn() },
     $transaction: jest.fn(),
     $queryRaw: jest.fn(),
@@ -342,6 +343,7 @@ describe('assignments cannot be changed through work-order progress', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     prisma.maintenanceSchedule.findFirst.mockResolvedValue(schedule);
+    prisma.vrmsRepairIntegrationState.findFirst.mockResolvedValue(null);
     prisma.maintenanceSchedule.update.mockImplementation(async ({ data }) => ({
       ...schedule,
       ...data,
