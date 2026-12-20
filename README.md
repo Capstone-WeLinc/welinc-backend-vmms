@@ -31,6 +31,18 @@
 $ npm install
 ```
 
+## API documentation
+
+When running locally, open the Scalar API reference at
+`http://localhost:3010/vmms/docs`. The generated OpenAPI JSON is available at
+`http://localhost:3010/vmms/docs/openapi.json`.
+
+Documentation is enabled outside production by default. Production deployments
+must explicitly set `API_DOCS_ENABLED=true` to serve `/vmms/docs`; set it to
+`false` to disable the routes in any environment. Staging reference:
+`https://staging-api.welinc.app/vmms/docs` (staging must use the same explicit
+runtime setting as VRMS).
+
 ## Compile and run the project
 
 ```bash
