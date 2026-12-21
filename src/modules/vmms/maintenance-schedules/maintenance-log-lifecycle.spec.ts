@@ -56,6 +56,7 @@ describe('Maintenance-log void and delete permissions', () => {
       },
       vmmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
       notification: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      workflowHistoryEvent: { create: jest.fn().mockResolvedValue({}) },
       vehicle: {
         findFirst: jest
           .fn()

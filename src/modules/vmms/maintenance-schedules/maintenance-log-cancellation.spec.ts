@@ -43,6 +43,7 @@ describe('Admin maintenance-log void requests', () => {
       },
       vmmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
       notification: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      workflowHistoryEvent: { create: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest
         .fn()

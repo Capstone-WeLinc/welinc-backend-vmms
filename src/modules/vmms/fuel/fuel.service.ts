@@ -1358,6 +1358,23 @@ export class FuelService {
           details: { requestId: created.id, actorRole },
         },
       });
+      await tx.workflowHistoryEvent.create({
+        data: {
+          subjectType: 'FUEL_VOID_REQUEST',
+          subjectId: created.id,
+          eventType: 'REQUESTED',
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          actorRole,
+          reason: cleanReason,
+          toStatus: 'PENDING',
+          details: {
+            vehiclePlate: entry.vehicle.plateNumber,
+            fuelEntryId: id,
+            entryDate: entry.entryDate.toISOString(),
+          },
+        },
+      });
       await this.notifyFuelAdmins(tx, id, actor.sub, {
         title: `Fuel log ${created.kind.toLowerCase()} request`,
         message: `${entry.vehicle.plateNumber} (${entry.entryDate.toISOString().slice(0, 10)}): ${actor.email} requested to ${created.kind.toLowerCase()} this fill-up. Reason: ${cleanReason}`,
@@ -1552,6 +1569,27 @@ export class FuelService {
           details: { requestId, requesterId: request.actorId },
         },
       });
+      if (request.kind === 'VOID') {
+        await tx.workflowHistoryEvent.create({
+          data: {
+            subjectType: 'FUEL_VOID_REQUEST',
+            subjectId: request.id,
+            eventType: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+            actorId: actor.sub,
+            actorEmail: actor.email,
+            actorRole: 'ADMIN',
+            reason: input.decision === 'REJECT' ? reason : null,
+            fromStatus: 'PENDING',
+            toStatus: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+            details: {
+              vehiclePlate: entry.vehicle.plateNumber,
+              fuelEntryId: id,
+              entryDate: entry.entryDate.toISOString(),
+              requestReason: request.reason,
+            },
+          },
+        });
+      }
       const requestDecision =
         input.decision === 'APPROVE' ? 'approved' : 'rejected';
       await this.notifyFuelUser(tx, request.actorId, id, {

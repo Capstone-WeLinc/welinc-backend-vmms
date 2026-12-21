@@ -26,6 +26,8 @@ const reviewSubjectTypes = [
   'VRMS_RETIREMENT_REQUEST',
   'VRMS_ODOMETER_REVIEW',
   'SCHEDULE_EXTENSION',
+  'MAINTENANCE_CANCELLATION',
+  'FUEL_VOID_REQUEST',
 ];
 
 @Controller('workflow-history')
@@ -116,6 +118,20 @@ export class WorkflowHistoryController {
         return Boolean(
           await this.prisma.maintenanceScheduleExtension.findUnique({
             where: { id: subjectId },
+            select: { id: true },
+          }),
+        );
+      case 'MAINTENANCE_CANCELLATION':
+        return Boolean(
+          await this.prisma.maintenanceScheduleCancellation.findUnique({
+            where: { id: subjectId },
+            select: { id: true },
+          }),
+        );
+      case 'FUEL_VOID_REQUEST':
+        return Boolean(
+          await this.prisma.fuelChangeRequest.findFirst({
+            where: { id: subjectId, kind: 'VOID' },
             select: { id: true },
           }),
         );

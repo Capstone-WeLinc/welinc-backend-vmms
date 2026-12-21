@@ -55,6 +55,7 @@ describe('Admin-approved schedule cancellation requests', () => {
           ]),
       },
       notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      workflowHistoryEvent: { create: jest.fn().mockResolvedValue({}) },
       $transaction: jest
         .fn()
         .mockImplementation((callback) => callback(prisma)),
@@ -83,6 +84,7 @@ describe('Admin-approved schedule cancellation requests', () => {
         data: {
           scheduleId: 'schedule',
           actorId: 'ops',
+          actorRole: 'OPERATIONS',
           actorName: 'Operations User',
           actorEmail: 'ops@example.invalid',
           reason: 'Duplicate',

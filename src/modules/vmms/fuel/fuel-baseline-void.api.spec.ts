@@ -280,7 +280,7 @@ describe('Fuel baseline and void API behavior', () => {
     $transaction: jest.fn((callback: (tx: any) => unknown) => callback(prisma)),
   };
 
-  const auth = (method: 'get' | 'post' | 'patch', path: string) =>
+  const auth = (method: 'get' | 'post' | 'patch' | 'delete', path: string) =>
     request(app.getHttpServer())[method](path);
   const asRole = (role: UserRole) => {
     actor.sub = `${role.toLowerCase()}-user`;
