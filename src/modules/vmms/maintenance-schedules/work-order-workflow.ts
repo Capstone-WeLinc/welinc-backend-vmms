@@ -4,6 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { MaintenanceSchedule, MaintenanceStatus } from '@prisma/client';
+import type { WorkOrderBeforeRepair } from '../integrations/vrms/vrms-referral-details';
 import { ScheduleActor } from './schedule-access';
 import { getWorkOrderStartDateError } from './work-order-start-date';
 import {
@@ -170,6 +171,7 @@ export function applyWorkOrderWorkflow(
     schedule.status === MaintenanceStatus.OVERDUE &&
     progress.overdueFromStatus === 'IN_PROGRESS';
   let status = schedule.status;
+  let beforeRepair: WorkOrderBeforeRepair | undefined;
   const intent = action ?? 'SAVE';
   if (
     ![
@@ -475,6 +477,16 @@ export function applyWorkOrderWorkflow(
           reviewedAt: new Date().toISOString(),
         },
       ];
+      if (intent === 'REPAIR') {
+        beforeRepair = {
+          executionItems: records(prior.executionItems),
+          partDetails: isRecord(progress.partDetails)
+            ? progress.partDetails
+            : {},
+          maintenanceRemarks: prior.maintenanceRemarks,
+          inspectedAt: new Date().toISOString(),
+        };
+      }
       if (intent === 'REPAIR' || intent === 'RETURN') {
         const returnedStatus = intent === 'REPAIR' ? 'fail' : 'notChecked';
         const returnedItems = items.filter(
@@ -650,5 +662,5 @@ export function applyWorkOrderWorkflow(
       }
     }
   }
-  return { status, progress };
+  return { status, progress, beforeRepair };
 }

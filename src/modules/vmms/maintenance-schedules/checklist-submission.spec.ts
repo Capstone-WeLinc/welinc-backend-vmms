@@ -232,6 +232,42 @@ describe('inspection return workflow', () => {
     },
   } as MaintenanceSchedule;
 
+  it('hands back what For Repair is about to clear, only on For Repair', () => {
+    const partDetails = { oil: { partsUsed: 'Brake pad', quantity: 1 } };
+    const review = {
+      ...reviewSchedule,
+      workOrderProgress: {
+        ...(reviewSchedule.workOrderProgress as object),
+        executionItems: [{ ...checked[0], note: 'Worn' }, checked[1]],
+        partDetails,
+        maintenanceRemarks: 'Checked the brakes.',
+      },
+    } as MaintenanceSchedule;
+    const decide = (action: string, first: string) =>
+      applyWorkOrderWorkflow(
+        review,
+        {
+          inspectionItems: [
+            { ...checked[0], status: first },
+            { ...checked[1], status: 'pass' },
+          ],
+          inspectorRemarks: 'Seen.',
+        },
+        action,
+        chief,
+        assigned,
+      );
+
+    const repair = decide('REPAIR', 'fail');
+    expect(repair.progress.partDetails).toEqual({});
+    expect(repair.beforeRepair).toMatchObject({
+      executionItems: [{ id: 'oil', note: 'Worn' }, expect.anything()],
+      partDetails,
+      maintenanceRemarks: 'Checked the brakes.',
+    });
+    expect(decide('REJECT', 'fail').beforeRepair).toBeUndefined();
+  });
+
   it('keeps Failed and Not Checked separate and appends every review cycle', () => {
     const failed = applyWorkOrderWorkflow(
       reviewSchedule,
@@ -491,6 +527,9 @@ describe('submission through MaintenanceSchedulesService', () => {
       expect.objectContaining({ status: MaintenanceStatus.IN_PROGRESS }),
       expect.objectContaining({
         inspectionItems: [{ id: 'oil', label: 'Inspect oil', status: 'fail' }],
+      }),
+      expect.objectContaining({
+        executionItems: [expect.objectContaining({ id: 'oil' })],
       }),
     );
     expect(referrals.deliverOne).not.toHaveBeenCalled();
