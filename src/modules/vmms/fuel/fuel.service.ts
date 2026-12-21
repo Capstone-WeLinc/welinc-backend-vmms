@@ -1574,8 +1574,7 @@ export class FuelService {
           data: {
             subjectType: 'FUEL_VOID_REQUEST',
             subjectId: request.id,
-            eventType:
-              input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+            eventType: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
             actorId: actor.sub,
             actorEmail: actor.email,
             actorRole: 'ADMIN',

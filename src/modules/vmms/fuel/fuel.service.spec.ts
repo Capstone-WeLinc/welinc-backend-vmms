@@ -29,6 +29,7 @@ describe('FuelService', () => {
       },
       vmmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
       notification: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      workflowHistoryEvent: { create: jest.fn().mockResolvedValue({}) },
       fuelChangeRequest: {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'request-id', kind: 'VOID' }),
