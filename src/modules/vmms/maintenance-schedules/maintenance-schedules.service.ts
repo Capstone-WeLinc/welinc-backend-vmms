@@ -3676,6 +3676,7 @@ export class MaintenanceSchedulesService {
             tx,
             updated,
             progressRecord,
+            workflow.beforeRepair,
           );
         }
         return { schedule: updated, nextSchedule };

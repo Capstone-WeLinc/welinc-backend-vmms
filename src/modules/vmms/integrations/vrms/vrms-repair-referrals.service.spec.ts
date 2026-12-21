@@ -156,6 +156,127 @@ describe('VrmsRepairReferralsService', () => {
     });
   });
 
+  it('adds the details of the work order as it was before For Repair', async () => {
+    const itemId = '7d0f4f0e-1c55-4c0b-9d4a-1a2b3c4d5e6f';
+    const bareId = '8d0f4f0e-1c55-4c0b-9d4a-1a2b3c4d5e6f';
+    const photoId = '9d0f4f0e-1c55-4c0b-9d4a-1a2b3c4d5e6f';
+    const videoId = 'ad0f4f0e-1c55-4c0b-9d4a-1a2b3c4d5e6f';
+    const stored = (id: string, extension: string) => ({
+      id,
+      name: `brake.${extension}`,
+      storageName: `work-orders/${scheduleId}/${id}.${extension}`,
+    });
+    const tx = {
+      vmmsRepairReferral: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+      },
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: vehicleId,
+          plateNumber: 'TGD 908',
+          odometer: 12000,
+        }),
+      },
+      checklistTemplate: {
+        findUnique: jest.fn().mockResolvedValue({
+          type: 'Brake Inspection',
+          version: 3,
+          items: [
+            {
+              id: itemId,
+              expectedResult: 'Pads above 3 mm',
+              measurementLabel: 'Pad thickness',
+              measurementUnit: 'mm',
+              measurementMinimum: new Prisma.Decimal(3),
+              measurementMaximum: null,
+            },
+          ],
+        }),
+      },
+    };
+
+    await service.createFromWorkOrder(
+      tx as unknown as Prisma.TransactionClient,
+      {
+        ...schedule,
+        title: 'Brake service',
+        checklistTemplateId: 'template-1',
+        priority: 'HIGH',
+        assignedMechanic: 'M. Santos',
+        chiefMechanic: 'C. Reyes',
+        accountType: 'IN_HOUSE',
+        outsourcedProvider: null,
+        garageId: null,
+      },
+      {
+        inspectionItems: [
+          { id: itemId, label: 'Brakes', status: 'fail', note: 'Worn' },
+          { id: bareId, label: 'Horn', status: 'fail', note: '' },
+        ],
+      },
+      {
+        executionItems: [
+          { id: itemId, note: ' Squealing ', measurementValue: '2' },
+        ],
+        partDetails: {
+          [itemId]: {
+            partsUsed: 'Brake pad',
+            quantity: 2,
+            materialCost: 900,
+            attachments: [
+              stored(photoId, 'JPG'.toLowerCase()),
+              stored(videoId, 'mp4'),
+              { id: 'legacy', name: 'old.jpg' },
+              'older.jpg',
+            ],
+          },
+        },
+        maintenanceRemarks: 'Pads replaced',
+        inspectedAt: '2026-11-27T01:00:00.000Z',
+      },
+    );
+
+    const sent =
+      tx.vmmsRepairReferral.create.mock.calls[0][0].data.requestPayload;
+    expect(sent.findings).toStrictEqual([
+      {
+        checklistItemId: itemId,
+        label: 'Brakes',
+        note: 'Worn',
+        mechanicNote: 'Squealing',
+        expectedResult: 'Pads above 3 mm',
+        measurement: {
+          label: 'Pad thickness',
+          unit: 'mm',
+          value: 2,
+          min: 3,
+          max: null,
+        },
+        partsUsed: 'Brake pad',
+        quantity: '2',
+      },
+      { checklistItemId: bareId, label: 'Horn', note: '' },
+    ]);
+    expect(sent.photos).toEqual([
+      { photoId, checklistItemId: itemId, fileName: 'brake.jpg' },
+    ]);
+    expect(sent.inspection).toEqual({
+      scheduleTitle: 'Brake service',
+      checklistType: 'Brake Inspection',
+      checklistVersion: 3,
+      priority: 'HIGH',
+      mechanicName: 'M. Santos',
+      chiefMechanicName: 'C. Reyes',
+      outsourcedProvider: null,
+      garageId: null,
+      inspectedAt: '2026-11-27T01:00:00.000Z',
+      mechanicRemarks: 'Pads replaced',
+    });
+    expect(sent).not.toHaveProperty('fuel');
+    expect(JSON.stringify(sent)).not.toMatch(/materialCost|900/);
+  });
+
   it('returns an existing pending referral instead of creating a duplicate', async () => {
     const tx = {
       vmmsRepairReferral: {
@@ -220,6 +341,10 @@ describe('VrmsRepairReferralsService', () => {
           fillUp: {
             id: fillUpId,
             odometer: 15400,
+            entryDate: new Date('2026-11-20T00:00:00.000Z'),
+            liters: 62.5,
+            stationNameSnapshot: 'Shell Marikina',
+            filledBy: 'J. Cruz',
             isVoided: false,
             vehicle: {
               id: vehicleId,
@@ -266,7 +391,18 @@ describe('VrmsRepairReferralsService', () => {
         },
       ],
       chiefMechanicRemarks: null,
+      fuel: {
+        entryDate: '2026-11-20',
+        liters: 62.5,
+        stationName: 'Shell Marikina',
+        efficiencyKmPerL: 4.5,
+        rollingAverageKmPerL: 9,
+        thresholdPercent: null,
+        filledBy: 'J. Cruz',
+      },
     });
+    expect(createCall.data.requestPayload).not.toHaveProperty('inspection');
+    expect(createCall.data.requestPayload).not.toHaveProperty('photos');
   });
 
   it('returns the existing referral for a repeated fuel transaction', async () => {

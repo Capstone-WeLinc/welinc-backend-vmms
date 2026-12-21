@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isUUID } from 'class-validator';
 import {
   MaintenanceSchedule,
   Prisma,
@@ -21,6 +22,13 @@ import {
   VRMS_REFERRAL_TOKENS,
 } from '../../../../auth/verify';
 import { PrismaService } from '../../../../shared/prisma.service';
+import {
+  findingDetails,
+  referralPhotos,
+  text,
+  type ReferralPhoto,
+  type WorkOrderBeforeRepair,
+} from './vrms-referral-details';
 
 const REQUEST_TIMEOUT_MS = 5_000;
 const CLAIM_LEASE_MS = 15_000;
@@ -34,12 +42,18 @@ type InspectionReferralPayload = {
   maintenanceScheduleId: string;
   workOrderNumber: string;
   odometerReading: number;
-  findings: Array<{
-    checklistItemId: string;
-    label: string;
-    note: string;
-  }>;
+  findings: Array<
+    {
+      checklistItemId: string;
+      label: string;
+      note: string;
+    } & ReturnType<typeof findingDetails>
+  >;
   chiefMechanicRemarks: string | null;
+  photos?: ReferralPhoto[];
+  inspection?: Awaited<
+    ReturnType<VrmsRepairReferralsService['inspectionDetails']>
+  >['inspection'];
 };
 
 type FuelAnomalyReferralPayload = {
@@ -55,6 +69,15 @@ type FuelAnomalyReferralPayload = {
     note: string;
   }>;
   chiefMechanicRemarks: null;
+  fuel: {
+    entryDate: string;
+    liters: number;
+    stationName: string;
+    efficiencyKmPerL: number;
+    rollingAverageKmPerL: number;
+    thresholdPercent: number | null;
+    filledBy: string | null;
+  };
 };
 
 type ReferralPayload = InspectionReferralPayload | FuelAnomalyReferralPayload;
@@ -92,6 +115,7 @@ export class VrmsRepairReferralsService {
     tx: Prisma.TransactionClient,
     schedule: MaintenanceSchedule,
     progress: Record<string, unknown>,
+    before?: WorkOrderBeforeRepair,
   ): Promise<{ id: string; created: boolean }> {
     const previous = await tx.vmmsRepairReferral.findFirst({
       where: {
@@ -168,6 +192,28 @@ export class VrmsRepairReferralsService {
           ? progress.inspectorRemarks.trim()
           : '',
     };
+    if (before) {
+      const { inspection, checklistItems } = await this.inspectionDetails(
+        tx,
+        schedule,
+        before,
+      );
+      payload.findings = findings.map((finding) => ({
+        ...finding,
+        ...findingDetails(
+          finding.checklistItemId,
+          before,
+          checklistItems.get(finding.checklistItemId),
+        ),
+      }));
+      const photos = referralPhotos(
+        schedule.id,
+        findings.map((finding) => finding.checklistItemId),
+        before,
+      );
+      if (photos.length) payload.photos = photos;
+      payload.inspection = inspection;
+    }
 
     await tx.vmmsRepairReferral.create({
       data: {
@@ -181,6 +227,55 @@ export class VrmsRepairReferralsService {
       },
     });
     return { id, created: true };
+  }
+
+  private async inspectionDetails(
+    tx: Prisma.TransactionClient,
+    schedule: MaintenanceSchedule,
+    before: WorkOrderBeforeRepair,
+  ) {
+    const template = schedule.checklistTemplateId
+      ? await tx.checklistTemplate.findUnique({
+          where: { id: schedule.checklistTemplateId },
+          select: {
+            type: true,
+            version: true,
+            items: {
+              select: {
+                id: true,
+                expectedResult: true,
+                measurementLabel: true,
+                measurementUnit: true,
+                measurementMinimum: true,
+                measurementMaximum: true,
+              },
+            },
+          },
+        })
+      : null;
+    return {
+      checklistItems: new Map(
+        (template?.items ?? []).map((item) => [item.id, item]),
+      ),
+      inspection: {
+        scheduleTitle: text(schedule.title, 100) ?? '',
+        checklistType: text(template?.type, 100),
+        checklistVersion: template?.version ?? null,
+        priority: schedule.priority ?? null,
+        mechanicName: text(schedule.assignedMechanic, 100),
+        chiefMechanicName: text(schedule.chiefMechanic, 100),
+        outsourcedProvider:
+          schedule.accountType === 'IN_HOUSE'
+            ? null
+            : text(schedule.outsourcedProvider, 150),
+        garageId:
+          schedule.garageId && isUUID(schedule.garageId)
+            ? schedule.garageId
+            : null,
+        inspectedAt: before.inspectedAt,
+        mechanicRemarks: text(before.maintenanceRemarks, 4000),
+      },
+    };
   }
 
   async createFromFuelAnomaly(
@@ -267,6 +362,18 @@ export class VrmsRepairReferralsService {
           },
         ],
         chiefMechanicRemarks: null,
+        fuel: {
+          entryDate: anomaly.fillUp.entryDate.toISOString().slice(0, 10),
+          liters: Number(anomaly.fillUp.liters),
+          stationName: text(anomaly.fillUp.stationNameSnapshot, 100) ?? '',
+          efficiencyKmPerL: efficiency,
+          rollingAverageKmPerL: rollingAverage,
+          thresholdPercent:
+            anomaly.thresholdPercent == null
+              ? null
+              : Number(anomaly.thresholdPercent),
+          filledBy: text(anomaly.fillUp.filledBy, 100),
+        },
       };
 
       await tx.vmmsRepairReferral.create({
