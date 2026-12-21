@@ -2425,9 +2425,28 @@ export class MaintenanceSchedulesService {
             actorId: actor.sub,
             actorName: actor.name,
             actorEmail: actor.email,
+            actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
             reason: reason.trim(),
             previousStatus: schedule.status,
             reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
+          },
+        });
+        await tx.workflowHistoryEvent.create({
+          data: {
+            subjectType: 'MAINTENANCE_CANCELLATION',
+            subjectId: request.id,
+            eventType: 'REQUESTED',
+            actorId: actor.sub,
+            actorEmail: actor.email,
+            actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
+            reason: reason.trim(),
+            fromStatus: schedule.status,
+            toStatus: MaintenanceCancellationReviewStatus.PENDING,
+            details: {
+              vehiclePlate: schedule.vehicleId,
+              workOrderNumber: schedule.workOrderNumber || schedule.title,
+              requestType: 'SCHEDULE_CANCELLATION',
+            },
           },
         });
         await this.notifyScheduleRoles(
@@ -2511,7 +2530,13 @@ export class MaintenanceSchedulesService {
           scheduleId: id,
           reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
         },
-        select: { id: true, actorId: true, actorRole: true },
+        select: {
+          id: true,
+          actorId: true,
+          actorRole: true,
+          reason: true,
+          previousStatus: true,
+        },
       });
       if (!request)
         throw new NotFoundException('Pending cancellation request not found.');
@@ -2598,6 +2623,33 @@ export class MaintenanceSchedulesService {
         throw new ConflictException(
           'This cancellation request has already been reviewed.',
         );
+
+      const reviewStatus =
+        decision === 'APPROVE'
+          ? MaintenanceCancellationReviewStatus.APPROVED
+          : MaintenanceCancellationReviewStatus.REJECTED;
+      await tx.workflowHistoryEvent.create({
+        data: {
+          subjectType: 'MAINTENANCE_CANCELLATION',
+          subjectId: request.id,
+          eventType: reviewStatus,
+          actorId: actor.sub,
+          actorEmail: actor.email,
+          actorRole: actor.roles.find((role) => role.system === 'VMMS')?.role,
+          reason: decision === 'REJECT' ? (reason as string).trim() : null,
+          fromStatus: MaintenanceCancellationReviewStatus.PENDING,
+          toStatus: reviewStatus,
+          details: {
+            vehiclePlate: schedule.vehicleId,
+            workOrderNumber: schedule.workOrderNumber || schedule.title,
+            requestType: isMaintenanceLogVoid
+              ? 'MAINTENANCE_LOG_VOID'
+              : 'SCHEDULE_CANCELLATION',
+            requestReason: request.reason,
+            previousScheduleStatus: request.previousStatus,
+          },
+        },
+      });
 
       const notifications = [
         {
@@ -3888,6 +3940,24 @@ export class MaintenanceSchedulesService {
             reason: reason.trim(),
             previousStatus: schedule.status,
             reviewStatus: MaintenanceCancellationReviewStatus.PENDING,
+          },
+        });
+        await tx.workflowHistoryEvent.create({
+          data: {
+            subjectType: 'MAINTENANCE_CANCELLATION',
+            subjectId: request.id,
+            eventType: 'REQUESTED',
+            actorId: actor.sub,
+            actorEmail: actor.email,
+            actorRole,
+            reason: reason.trim(),
+            fromStatus: schedule.status,
+            toStatus: MaintenanceCancellationReviewStatus.PENDING,
+            details: {
+              vehiclePlate: schedule.vehicleId,
+              workOrderNumber: schedule.workOrderNumber || schedule.title,
+              requestType: 'MAINTENANCE_LOG_VOID',
+            },
           },
         });
         await this.notifyScheduleRoles(
