@@ -24,7 +24,7 @@ SELECT
   request.previous_status::text,
   request.review_status::text,
   jsonb_build_object(
-    'vehiclePlate', schedule.vehicle_id,
+    'vehiclePlate', schedule."vehicleId",
     'workOrderNumber', COALESCE(schedule.work_order_number, schedule.title),
     'requestType', CASE
       WHEN schedule.log_number IS NOT NULL THEN 'MAINTENANCE_LOG_VOID'
@@ -68,7 +68,7 @@ SELECT
   'PENDING',
   request.review_status::text,
   jsonb_build_object(
-    'vehiclePlate', schedule.vehicle_id,
+    'vehiclePlate', schedule."vehicleId",
     'workOrderNumber', COALESCE(schedule.work_order_number, schedule.title),
     'requestType', CASE
       WHEN schedule.log_number IS NOT NULL THEN 'MAINTENANCE_LOG_VOID'
