@@ -107,6 +107,7 @@ export async function rewriteErased(
   prisma: PrismaService,
   userId: string,
 ): Promise<void> {
+  await prisma.helpProgress.deleteMany({ where: { authUserId: userId } });
   const erasedEmail = `deleted-${userId}@erased.invalid`;
   for (const copy of ERASURE_COPY_COLUMNS) {
     const updates: string[] = [];

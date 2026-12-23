@@ -21,6 +21,7 @@ import { SettingsModule } from './settings/settings.module';
 import { VrmsRepairEventsModule } from './integrations/vrms/vrms-repair-events.module';
 import { BmsOperationalHandoffsModule } from './integrations/bms/bms-operational-handoffs.module';
 import { WorkflowHistoryModule } from './workflow-history/workflow-history.module';
+import { HelpModule } from './help/help.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { WorkflowHistoryModule } from './workflow-history/workflow-history.modul
     VrmsRepairEventsModule,
     BmsOperationalHandoffsModule,
     WorkflowHistoryModule,
+    HelpModule,
   ],
   controllers: [
     VmmsConfigController,
